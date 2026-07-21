@@ -14,7 +14,7 @@ Build an agentic AI platform for DevOps automation, starting with K8s alert tria
 **HolmesGPT** (CNCF sandbox, Apache-2.0, v0.36 July 2026) already implements the phase-1 investigation: agentic loop, 50+ read-only toolsets (Prometheus/Grafana/Loki/K8s/ArgoCD/GitHub), provider-agnostic via embedded LiteLLM, custom toolsets + first-class runbooks, single stateless FastAPI pod via Helm. Decision (framework report §4.5 + Opus review, aligned): **adopt-then-wrap**:
 
 - **Phase 0 spike (first)**: deploy Holmes Helm chart in-cluster, CLI/API-only (`holmes ask` / one curl to `/api/chat`) against real alerts. **No Robusta, no Slack** — the spike answers "is AI triage good on my alerts?", nothing else. Throwaway.
-- **Phase 1 (wrap)**: own thin platform around it — webhook receiver → Postgres ledger → worker calls Holmes `POST /api/chat` (`stream:false`, `response_format` JSON schema: root_cause, evidence[], confidence, recommended_actions) → own Bolt Socket-Mode app renders Block Kit and posts to `thread_ts`. Slack layer is OURS (Robusta's Slack bot is platform-tied; never adopt Robusta for it).
+- **Phase 1 (wrap)**: own thin platform around it — webhook receiver → Postgres ledger → worker calls Holmes `POST /api/chat` (`stream:false`, `response_format` JSON schema: root_cause, evidence[], confidence, recommended_actions) → own Bolt Socket-Mode app renders Block Kit and posts to `thread_ts`. Slack layer is OURS (Robusta's Slack sink is MIT/self-hostable, but adopting Robusta just for threading is heavyweight throwaway coupling — skipped on operational, not licensing, grounds).
 - **Convergence**: Holmes stays behind a clean `Investigator` interface — later it's just the "k8s-investigator" agent behind the LangGraph supervisor, while new agents (PR review, onboarding) are built natively.
 
 ## What is explicitly DEFERRED (Opus corrections — do not build in phase 1)
@@ -67,7 +67,7 @@ Capture real Grafana webhook payloads → `evals/fixtures/` → replay harness f
 
 ## Licensing posture (user requirement: no future-risk licenses)
 
-MIT/Apache/BSD/PostgreSQL only in the core stack — verified: LangGraph MIT, HolmesGPT Apache-2.0, Robusta OSS MIT, Bolt MIT, DeepEval Apache-2.0, mcp-grafana & kubernetes-mcp-server Apache-2.0, Postgres/pgvector PostgreSQL, SOPS MPL-2.0 (acceptable, file-level). Open-core used OSS-only: LiteLLM (MIT core), Langfuse (MIT except `ee/` — verify needed features before phase-2 adoption; fallback OTel→Tempo). Substitutions: **Valkey** (BSD-3) not Redis; **OpenBao** (MPL-2.0) not Vault (BUSL); **LLM Guard** (MIT) not Llama Guard (non-OSI). Grafana AGPL irrelevant (consumed as Grafana Cloud). No BSL/BUSL/SSPL anywhere.
+MIT/Apache/BSD/PostgreSQL only in the core stack — verified: LangGraph MIT, HolmesGPT Apache-2.0, Robusta OSS MIT, Bolt MIT, DeepEval Apache-2.0, mcp-grafana & kubernetes-mcp-server Apache-2.0, Postgres/pgvector PostgreSQL, SOPS MPL-2.0 (acceptable, file-level). Open-core used OSS-only: LiteLLM (MIT core), Langfuse (MIT except `ee/` — needed features verified in MIT core: tracing, datasets, evals/scores; the OTel GenAI seam keeps it swappable for any OTel backend, with **Grafana Cloud managed Tempo** as the licensing-clean fallback — NOT self-hosted Tempo, which is AGPLv3). Substitutions: **Valkey** (BSD-3) not Redis; **OpenBao** (MPL-2.0) not Vault (BUSL); **LLM Guard** (MIT) not Llama Guard (non-OSI). Grafana AGPL irrelevant (consumed as Grafana Cloud). No BSL/BUSL/SSPL anywhere.
 
 ## Roadmap
 
