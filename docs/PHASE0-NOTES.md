@@ -31,6 +31,15 @@ Production-grade phase-0 spike per `docs/PLAN.md`: HolmesGPT + LiteLLM on the Ta
 10. Validated with `helm template` before push (MONITORING.md lesson); confirmed rendered RBAC has no `secrets`, toolsets correctly disabled (false alarm on bash — alphabetical key sort), `envRef:` → `{{ env.* }}` rewriting works.
 11. Imperative (never in git): cloned ArgoCD repo cred `repo-talos-homelab` → `repo-agentic-devops` **in-cluster** (token never left the cluster); created `agentic` ns + secrets: `postgres-credentials` (generated), `litellm-secrets` (generated master+salt key, DATABASE_URL), `holmes-env` (GRAFANA_SA_TOKEN from `~/.grafana-sa-token`, HOLMES_LLM_KEY=placeholder until the proxy is up and a budgeted virtual key is minted).
 
+### 2026-07-29 — deploy, metrics, SLO alerts
+12. ArgoCD `agentic` app failed first sync: the cloned `repo-talos-homelab` credential turned out to be scoped to that one repo (GitHub: "Write access to repository not granted"). Recreated `repo-agentic-devops` with the local `gh` CLI token. **Pending: swap both repo creds to fine-grained PATs.**
+13. Stack live: local-path-provisioner Running (SC `local-path`), Postgres Bound+Running, Holmes Running 1/1. LiteLLM in `CreateContainerConfigError` — waits on the user-provided `anthropic-api-key` secret (self-heals once created).
+14. Series budget after KSM+podinfo enable: **7,517 / 15,000** active series (talos-homelab 3,468; Docker Desktop `homelab` squatter is back and holding 3,890; unlabeled 129). Headroom OK.
+15. **Podinfo scrape was silently broken (`up=0`)**: the `demo` namespace default-deny ingress only allowed same-namespace traffic — Alloy scrapes from `monitoring` ns. Fix: `manifests/network-policies/demo-allow-monitoring-scrape.yaml` (talos repo). Lesson: every new scrape target needs a matching ingress allow when default-deny is in place.
+16. Podinfo SLI confirmed: `http_request_duration_seconds_count{method,path,status}` histogram on :9898. SLI excludes `healthz|readyz|metrics` paths.
+17. Added `demo-loadgen` (talos repo: `apps/demo-loadgen.yaml` + `manifests/demo-loadgen/`) — ~2 req/s synthetic GETs so the SLI ratio is defined; incidents are induced manually, never by the generator.
+18. **Alert rules created in Grafana Cloud** (`grafana/alerts/slo-podinfo.json` + idempotent `apply.sh`): PodinfoAvailabilityFastBurn (14.4x, 1h+5m, critical), PodinfoAvailabilitySlowBurn (6x, 6h+30m, warning), PodCrashLooping (>2 restarts/15m), DeploymentReplicasUnavailable (10m). Quirk: the SA token can manage alert rules in any folder (`folders:*` scope) but its `folders:read` is an enumerated list that doesn't include folders it creates — rules therefore live in the pre-existing **GrafanaCloud** folder (uid `af5wmsl76lhxcd`); move them once the SA gets broader folder read.
+
 ## Open items
 
 - [ ] User to place Anthropic key at `~/.secrets/anthropic-api-key`
