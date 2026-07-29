@@ -1,0 +1,9 @@
+# The agentic namespace runs the phase-0 stack: Postgres (LiteLLM spend/keys),
+# LiteLLM proxy (provider-agnostic model gateway + cost governance), and
+# HolmesGPT (read-only investigator). Nothing here needs privileged PSA.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agentic
+  labels:
+    app.kubernetes.io/part-of: agentic-devops

@@ -1,0 +1,119 @@
+# Egress governance for the agentic namespace (security phase-1 must-have:
+# default-deny egress with an explicit allowlist — the last line against
+# exfiltration if an investigation is prompt-injected). Cilium enforces these;
+# selecting an endpoint in a direction flips that direction to default-deny,
+# so each pod gets exactly the flows listed here and nothing else.
+#
+# kubectl port-forward still works under default-deny ingress: that traffic
+# arrives from the host, allowed explicitly below for the two API services.
+#
+# NOTE on FQDN rules: toFQDNs requires the DNS rules below (Cilium's DNS proxy
+# learns IPs from the pod's own lookups). If a pod resolves-then-connects to
+# anything not listed, the connect is dropped — that drop is an injection
+# tripwire worth alerting on later.
+---
+# LiteLLM: only Holmes (and the host, for port-forwarded admin) may call it;
+# it may only reach Postgres, the Anthropic API, and DNS.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: litellm
+  namespace: agentic
+spec:
+  endpointSelector:
+    matchLabels:
+      app: litellm
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: holmes
+      toPorts:
+        - ports: [{port: "4000", protocol: TCP}]
+    - fromEntities: [host, remote-node]
+      toPorts:
+        - ports: [{port: "4000", protocol: TCP}]
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app: postgres
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toFQDNs:
+        - matchName: api.anthropic.com
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+---
+# Holmes: reachable only from the host (port-forward / future webhook svc);
+# may reach the K8s API (read-only RBAC is the authz layer), LiteLLM, DNS,
+# and Grafana Cloud (prometheus toolset). No other egress — notably no
+# arbitrary internet (the internet/bash toolsets are also disabled in values).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: holmes
+  namespace: agentic
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: holmes
+  ingress:
+    - fromEntities: [host, remote-node]
+      toPorts:
+        - ports: [{port: "5050", protocol: TCP}]
+  egress:
+    - toEntities: [kube-apiserver]
+    - toEndpoints:
+        - matchLabels:
+            app: litellm
+      toPorts:
+        - ports: [{port: "4000", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toFQDNs:
+        - matchName: rahulkandru.grafana.net
+        - matchName: prometheus-prod-43-prod-ap-south-1.grafana.net
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+---
+# Postgres: only LiteLLM may connect. Egress: DNS only — Postgres initiates
+# nothing, but an empty egress rule is ambiguous in Cilium (parses as
+# allow-all), so a single harmless DNS allow flips the direction to
+# default-deny for everything else.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: postgres
+  namespace: agentic
+spec:
+  endpointSelector:
+    matchLabels:
+      app: postgres
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app: litellm
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}]
