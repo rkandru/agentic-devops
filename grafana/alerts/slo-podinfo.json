@@ -1,0 +1,222 @@
+{
+  "folder_title": "GrafanaCloud",
+  "group": "slo-podinfo",
+  "interval": "1m",
+  "rules": [
+    {
+      "title": "PodinfoAvailabilityFastBurn",
+      "ruleGroup": "slo-podinfo",
+      "orgID": 1,
+      "condition": "C",
+      "noDataState": "OK",
+      "execErrState": "Error",
+      "for": "2m",
+      "annotations": {
+        "summary": "podinfo availability SLO fast burn (14.4x): error budget for the 99.95% SLO is burning at page-level rate",
+        "description": "5xx ratio over both 1h and 5m windows exceeds 14.4x the 0.05% error budget for podinfo in namespace demo on cluster talos-homelab. At this rate the 30-day budget is gone in ~2 days. SLI excludes healthz/readyz/metrics paths.",
+        "runbook": "Investigate podinfo pods in the demo namespace: recent deploys (ArgoCD podinfo app), pod restarts, resource pressure on homelab-worker-1. All remediation via GitOps."
+      },
+      "labels": {
+        "severity": "critical",
+        "slo": "podinfo-availability",
+        "cluster": "talos-homelab",
+        "namespace": "demo"
+      },
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 3600,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "A",
+            "instant": true,
+            "expr": "(sum(rate(http_request_duration_seconds_count{cluster=\"talos-homelab\",namespace=\"demo\",status=~\"5..\",path!~\"healthz|readyz|metrics\"}[1h])) or vector(0)) / sum(rate(http_request_duration_seconds_count{cluster=\"talos-homelab\",namespace=\"demo\",path!~\"healthz|readyz|metrics\"}[1h]))"
+          }
+        },
+        {
+          "refId": "B",
+          "relativeTimeRange": {
+            "from": 600,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "B",
+            "instant": true,
+            "expr": "(sum(rate(http_request_duration_seconds_count{cluster=\"talos-homelab\",namespace=\"demo\",status=~\"5..\",path!~\"healthz|readyz|metrics\"}[5m])) or vector(0)) / sum(rate(http_request_duration_seconds_count{cluster=\"talos-homelab\",namespace=\"demo\",path!~\"healthz|readyz|metrics\"}[5m]))"
+          }
+        },
+        {
+          "refId": "C",
+          "relativeTimeRange": {
+            "from": 0,
+            "to": 0
+          },
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "math",
+            "expression": "($A > 0.0072) && ($B > 0.0072)"
+          }
+        }
+      ]
+    },
+    {
+      "title": "PodinfoAvailabilitySlowBurn",
+      "ruleGroup": "slo-podinfo",
+      "orgID": 1,
+      "condition": "C",
+      "noDataState": "OK",
+      "execErrState": "Error",
+      "for": "15m",
+      "annotations": {
+        "summary": "podinfo availability SLO slow burn (6x): steady error-budget consumption for the 99.95% SLO",
+        "description": "5xx ratio over both 6h and 30m windows exceeds 6x the 0.05% error budget for podinfo (demo namespace, talos-homelab). At this rate the 30-day budget is gone in ~5 days.",
+        "runbook": "Lower-urgency budget burn: check for intermittent failures, single-replica flapping, or partial degradation. Remediation via GitOps."
+      },
+      "labels": {
+        "severity": "warning",
+        "slo": "podinfo-availability",
+        "cluster": "talos-homelab",
+        "namespace": "demo"
+      },
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 21600,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "A",
+            "instant": true,
+            "expr": "(sum(rate(http_request_duration_seconds_count{cluster=\"talos-homelab\",namespace=\"demo\",status=~\"5..\",path!~\"healthz|readyz|metrics\"}[6h])) or vector(0)) / sum(rate(http_request_duration_seconds_count{cluster=\"talos-homelab\",namespace=\"demo\",path!~\"healthz|readyz|metrics\"}[6h]))"
+          }
+        },
+        {
+          "refId": "B",
+          "relativeTimeRange": {
+            "from": 1800,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "B",
+            "instant": true,
+            "expr": "(sum(rate(http_request_duration_seconds_count{cluster=\"talos-homelab\",namespace=\"demo\",status=~\"5..\",path!~\"healthz|readyz|metrics\"}[30m])) or vector(0)) / sum(rate(http_request_duration_seconds_count{cluster=\"talos-homelab\",namespace=\"demo\",path!~\"healthz|readyz|metrics\"}[30m]))"
+          }
+        },
+        {
+          "refId": "C",
+          "relativeTimeRange": {
+            "from": 0,
+            "to": 0
+          },
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "math",
+            "expression": "($A > 0.003) && ($B > 0.003)"
+          }
+        }
+      ]
+    },
+    {
+      "title": "PodCrashLooping",
+      "ruleGroup": "slo-podinfo",
+      "orgID": 1,
+      "condition": "C",
+      "noDataState": "OK",
+      "execErrState": "Error",
+      "for": "0s",
+      "annotations": {
+        "summary": "Pod container restarting repeatedly ({{ $labels.namespace }}/{{ $labels.pod }})",
+        "description": "More than 2 container restarts in 15m for {{ $labels.pod }} in {{ $labels.namespace }} on talos-homelab \u2014 crashloop or OOM-kill pattern.",
+        "runbook": "Check container last-state (OOMKilled? Error?), pod events, and recent GitOps changes to the owning app."
+      },
+      "labels": {
+        "severity": "critical",
+        "cluster": "talos-homelab"
+      },
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 900,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "A",
+            "instant": true,
+            "expr": "increase(kube_pod_container_status_restarts_total{cluster=\"talos-homelab\",namespace=~\"demo|agentic\"}[15m])"
+          }
+        },
+        {
+          "refId": "C",
+          "relativeTimeRange": {
+            "from": 0,
+            "to": 0
+          },
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "math",
+            "expression": "$A > 2"
+          }
+        }
+      ]
+    },
+    {
+      "title": "DeploymentReplicasUnavailable",
+      "ruleGroup": "slo-podinfo",
+      "orgID": 1,
+      "condition": "C",
+      "noDataState": "OK",
+      "execErrState": "Error",
+      "for": "10m",
+      "annotations": {
+        "summary": "Deployment below desired replicas ({{ $labels.namespace }}/{{ $labels.deployment }})",
+        "description": "{{ $labels.deployment }} in {{ $labels.namespace }} has had unavailable replicas for 10m on talos-homelab \u2014 HA is degraded; a single further failure may breach the SLO.",
+        "runbook": "Check pod scheduling (resources on the 2-node cluster), image pulls, readiness probes; remediate via GitOps."
+      },
+      "labels": {
+        "severity": "warning",
+        "cluster": "talos-homelab"
+      },
+      "data": [
+        {
+          "refId": "A",
+          "relativeTimeRange": {
+            "from": 600,
+            "to": 0
+          },
+          "datasourceUid": "grafanacloud-prom",
+          "model": {
+            "refId": "A",
+            "instant": true,
+            "expr": "kube_deployment_spec_replicas{cluster=\"talos-homelab\",namespace=~\"demo|agentic\"} - kube_deployment_status_replicas_available{cluster=\"talos-homelab\",namespace=~\"demo|agentic\"}"
+          }
+        },
+        {
+          "refId": "C",
+          "relativeTimeRange": {
+            "from": 0,
+            "to": 0
+          },
+          "datasourceUid": "__expr__",
+          "model": {
+            "refId": "C",
+            "type": "math",
+            "expression": "$A > 0"
+          }
+        }
+      ]
+    }
+  ],
+  "_note": "Rules live in the pre-existing 'GrafanaCloud' folder (uid af5wmsl76lhxcd): the SA token's folders:read scope is enumerated and does not extend to newly created folders. Move to a dedicated folder once the SA is granted broader folder read."
+}
