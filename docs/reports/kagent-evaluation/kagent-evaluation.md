@@ -36,16 +36,29 @@ Comprehensive evaluation of kagent as an orchestration layer for an agentic AI p
 ## ⚠️ Limitations & Risks
 
 ### Pre-1.0 Churn
-**CNCF Sandbox** (earliest maturity tier, accepted May 2026) — not Incubating or Graduated. **Pre-1.0 API:** v1alpha2 since v0.8; breaking changes expected between minors. Active release cadence (multiple v0.10.0-beta and -rc within weeks).
+**Risk:** CNCF Sandbox (earliest maturity tier, accepted May 2026) — not Incubating or Graduated. **Pre-1.0 API:** v1alpha2 since v0.8; breaking changes expected between minors. Active release cadence (multiple v0.10.0-beta and -rc within weeks).
+
+**Mitigation:** Pin chart versions explicitly (0.9.12 stable, not 0.10.0-rc2). Schema-migration blast radius makes unpinned tracking strictly worse than manual bumps. Revisit after v0.10.0 stable release. Test upgrades in dev before production.
 
 ### Authorization Gap (#1270)
-**Open since Feb 2026, backlog, no assignee, no ETA.** Even after #1270 ships, misconfigured or empty Casbin policy grants admin (fail-open). Scope explicitly excludes namespace filtering, A2A authz, and audit logging — so #1270 alone does NOT enable multi-tenant safety.
+**Risk:** Open since Feb 2026, backlog, no assignee, no ETA. Even after #1270 ships, misconfigured or empty Casbin policy grants admin (fail-open). Scope explicitly excludes namespace filtering, A2A authz, and audit logging — so #1270 alone does NOT enable multi-tenant safety.
+
+**Mitigation:** Single-operator gate (G0) — only you can modify agent CRDs. Port-forward-only perimeter (no Ingress). `auth.mode: trusted-proxy` for identity-in-logs. Multi-developer onboarding blocked until #1270 + namespace filtering + A2A authz ship.
+
+### Control-Plane Escalation (§0)
+**Risk:** Default auth mode `unsecure` + unauthenticated `NoopAuthorizer` + agent pods receive `KAGENT_URL` to management API on shared port (8083) = read-only agent can grant itself write tools, empty approvals, repoint ModelConfigs.
+
+**Mitigation:** **L7 Cilium policy (required, non-optional)** restricting agent→controller to A2A paths only (`/api/a2a/{own-ns}/*`, `/mcp`). Port-forward-only perimeter. Per-agent RBAC (verified zero-write ServiceAccounts). Kyverno admission denying destructive tool names.
 
 ### Observability Gaps
-**No agent-level Prometheus metrics exist.** Agent invocation counts, error rates, and token usage exist only in traces. **PII in traces by default:** full LLM request/response content embedded at 32KB cap; redaction not plumbed through Helm chart.
+**Risk:** No agent-level Prometheus metrics exist. Agent invocation counts, error rates, token usage exist only in traces. **PII in traces by default:** full LLM request/response content embedded at 32KB cap; redaction not plumbed through Helm chart.
+
+**Mitigation:** Enable Tempo in P1 (gated on redaction). Two-layer redaction: env var `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=false` at source + Alloy `transform` processor dropping attributes as backstop. Point kagent's OTLP exporter at in-cluster Alloy (already deployed). Metrics-generator **OFF** to avoid series-limit recurrence.
 
 ### Deployment Constraints
-Bundled Postgres for v0.9.12 only (no pgvector). Schema reset required for deep rollbacks (n-1 only). Agent pod identity auto-creation must be explicitly overridden to be reviewable.
+**Risk:** Bundled Postgres for v0.9.12 only (no pgvector). Schema reset required for deep rollbacks (n-1 only). Agent pod identity auto-creation must be explicitly overridden to be reviewable.
+
+**Mitigation:** Dedicated bundled Postgres instance (separate from litellm-postgres to isolate blast radius). Explicit `controller.agentDeployment.serviceAccountName` always set (never auto-create). Kyverno mutation backstop to inject SA if omitted. Always hand-author agent identities in Git. Test rollback procedure before production.
 
 ---
 
