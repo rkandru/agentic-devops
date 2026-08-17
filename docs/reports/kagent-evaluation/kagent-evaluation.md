@@ -33,6 +33,50 @@ Comprehensive evaluation of kagent as an orchestration layer for an agentic AI p
 
 ---
 
+## Platform Scope: Generic Agent Orchestration (Not SRE-Only)
+
+This evaluation covers **kagent as a generic multi-agent orchestration platform** — not limited to operational/SRE use cases like the existing Holmes alert investigator. The platform is framework-agnostic and designed to host agents built by developers for any purpose.
+
+### Supported Agent Types & Use Cases
+
+**Data & Analytics Agents**
+- Time-series data analysis (read K8s metrics, correlate with logs)
+- Cost analysis & optimization recommendations
+- Capacity planning (predict resource needs from historical trends)
+- Framework: LangGraph, Google ADK
+
+**Content & Communication Agents**
+- Automated documentation generation (read code, generate API docs)
+- Slack workflow automation (parse messages, trigger processes)
+- GitHub PR review assistance (analyze diffs, suggest improvements)
+- Framework: CrewAI, LangGraph
+
+**Platform Operations Agents**
+- Deployment validation (pre-deploy checks, post-deploy smoke tests)
+- Configuration drift detection (compare desired vs. actual state)
+- Multi-cluster orchestration (coordinate changes across regions/clusters)
+- Framework: Google ADK, AutoGen
+
+**Incident & Observability Agents**
+- Alert investigation (root-cause analysis; existing Holmes pattern)
+- Runbook automation (read playbook, execute steps, report results)
+- Trace analysis (correlate spans, identify bottlenecks)
+- Framework: LangGraph (state persistence for multi-step workflows)
+
+**The BYOK model applies uniformly**: each agent (data analyst, content generator, ops engineer, incident investigator) brings its own LLM key via LiteLLM virtual keys. Per-agent budget limits, rate caps, and audit trails are consistent across all agent types.
+
+### Multi-Agent Composition Patterns
+
+**Emergent in P2 (per existing PLAN.md):**
+- Agent-to-agent communication via A2A protocol (declarative in Agent CRD)
+- Tool-sharing via MCP servers (one MCP server, multiple agents can call it)
+- Supervisor workflows (LangGraph supervisor orchestrating sub-agents)
+- Approval gates via Slack (human-in-the-loop for any agent's high-risk actions)
+
+These patterns work for any combination of agent types — not specific to ops.
+
+---
+
 ## ⚠️ Limitations & Risks
 
 ### Pre-1.0 Churn
