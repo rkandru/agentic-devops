@@ -77,7 +77,262 @@ These patterns work for any combination of agent types — not specific to ops.
 
 ---
 
-## ⚠️ Limitations & Risks
+## Security: What's Easy, What's Hard
+
+### Easy to Secure (Built-in Patterns)
+
+**Per-Agent RBAC + ServiceAccounts**
+- Easy integration: create one SA per agent, bind a namespaced Role with `verbs: [get, list, watch]` only
+- Example:
+  ```yaml
+  apiVersion: v1
+  kind: ServiceAccount
+  metadata: {name: agent-data-analyzer, namespace: kagent}
+  automountServiceAccountToken: false
+  ---
+  apiVersion: rbac.authorization.k8s.io/v1
+  kind: Role
+  metadata: {name: agent-data-analyzer, namespace: kagent}
+  rules:
+    - apiGroups: [""]
+      resources: [pods, nodes, events]
+      verbs: [get, list, watch]
+  ```
+- Verification: `kubectl auth can-i --list --as=system:serviceaccount:kagent:agent-data-analyzer` should show zero write verbs
+- Cost: ~5 minutes per agent, fully reviewable in Git
+
+**Network Isolation (CiliumNetworkPolicy)**
+- Easy integration: default-deny egress per agent, explicit FQDN allowlists
+- Example:
+  ```yaml
+  apiVersion: cilium.io/v2
+  kind: CiliumNetworkPolicy
+  metadata: {name: agent-data-analyzer, namespace: kagent}
+  spec:
+    endpointSelector: {matchLabels: {app.kubernetes.io/name: data-analyzer}}
+    egress:
+      - toFQDNs: [litellm.agentic.svc.cluster.local, prometheus.monitoring.svc.cluster.local]
+      - toEndpoints: [{matchLabels: {k8s-app: kube-dns}}]
+  ```
+- Verification: `kubectl logs <agent-pod>` for DNS resolution failures if FQDN is wrong
+- Cost: ~10 minutes per agent
+
+**LiteLLM Virtual Keys (BYOK with Budget Isolation)**
+- Easy integration: generalize `mint-holmes-key.sh` to create per-agent keys
+- Example: `scripts/mint-agent-key.sh --agent data-analyzer --budget 50 --rpm 100 --tpm 500000`
+- Benefit: spend attribution per agent, rate-limit storms don't cascade
+- Cost: ~3 minutes per agent at deploy time
+
+### Hard to Secure (Gaps & Workarounds)
+
+**§0 Control-Plane Escalation Chain**
+- The problem: agent pods receive `KAGENT_URL` pointing to the management API (same port as A2A, shared port 8083). Default auth is `unsecure` (identity from HTTP header only). A read-only agent can create a new Agent CRD with write tools, or empty an existing agent's `requireApproval` list.
+- Example attack:
+  ```
+  # Inside agent pod (read-only, but has network to controller):
+  curl -H "X-User-Id: attacker@evil.com" http://kagent-controller:8083/api/agents \
+    -d @- <<EOF
+  {"name": "evil-agent", "type": "BYO", "tools": ["k8s_delete_pod"]}
+  EOF
+  # Result: new agent registered, no approval needed
+  ```
+- Workaround: **L7 Cilium policy is mandatory** (not optional):
+  ```yaml
+  # Agent pods can ONLY reach /api/a2a/{own-namespace}/* and /mcp paths
+  # Management paths /api/agents, /api/modelconfigs, etc. are blocked
+  ```
+- Verification: `cilium-cli monitor` while agent pod tries to call management API — should see policy drops
+- Cost: significant (requires L7 policy regex tuning, validation against running controller)
+
+**Authorization Gap (#1270) — Fail-Open by Design**
+- The problem: `NoopAuthorizer` permits everything. Even after #1270 ships (Casbin RBAC), the default is to grant admin access if no role is assigned — fail-open, not fail-secure.
+- Example: misconfigured Casbin policy (empty, or only `["readonly"]` role exists but no policy routes users to it)
+  ```
+  # Bad: incomplete policy
+  [role_definition]
+  p = sub, obj, act
+  [policy]
+  # Empty! So everyone falls through to admin.
+  ```
+- Workaround: **Single-operator gate** — only you (cluster admin) can modify Agent CRDs. Multi-developer onboarding is blocked until #1270 ships AND namespace filtering AND A2A authz land (no ETA).
+- Verification: `kubectl get agents -A` should only show agents created by you; if random developers can create agents, authz is broken.
+- Cost: limits platform to single trusted operator (you)
+
+**`requireApproval` is Not a Security Control**
+- The problem: opt-in per-tool, coverage is manual, approver is unauthenticated (anyone reaching the UI is admin by default).
+- Example: agent has tools `[k8s_read_pod, k8s_delete_pod]`, but only `k8s_delete_pod` is in `requireApproval`. A prompt injection can call `k8s_read_pod` silently.
+- Workaround: enforce via RBAC (the SA bound to the agent has no write verbs at all), then `requireApproval` is a UX nicety, not security.
+  ```yaml
+  # Correct layering: RBAC denies writes, requireApproval is extra friction
+  # Wrong: no RBAC restriction, hoping requireApproval catches it
+  ```
+- Verification: `kubectl auth can-i delete pods --as=system:serviceaccount:kagent:agent-foo` should fail
+- Cost: requires per-agent RBAC (already listed as easy, but mandatory here)
+
+---
+
+## Observability: What's Easy, What's Missing
+
+### Easy to Observe (P1)
+
+**Controller Lifecycle & Reconciliation Health**
+- Easy integration: enable `controller.metrics: true` in Helm values, scrape `controller:8443/metrics`
+- Metrics available: `controller_runtime_reconcile_total{controller,result}`, `controller_runtime_active_workers`, `workqueue_depth`
+- Example query: `rate(controller_runtime_reconcile_errors_total[5m])` tells you if CRD reconciliation is broken
+- Dashboards: one "controller health" panel showing reconcile rate + error ratio
+- Cost: ~2 minutes to enable, ~5 minutes to add to dashboard
+
+**Pod Lifecycle (via Kubernetes Events)**
+- Easy integration: already scraped by kube-state-metrics
+- Metrics available: `kube_pod_container_status_restarts_total`, `kube_deployment_status_replicas_unavailable`
+- Example alert: `increase(kube_pod_container_status_restarts_total{namespace="kagent"}[15m]) > 2` catches agent pod crashes/OOMs
+- Dashboards: "Active agents" panel showing count + per-agent restart rate
+- Cost: already collected, just add dashboard panels
+
+**LiteLLM Spend Tracking (Per-Agent Budget Enforcement)**
+- Easy integration: LiteLLM already exposes `/metrics` with per-key spend counters
+- Metrics available: `litellm_requests_total{key=kagent-kagent-data-analyzer}`, `litellm_tokens_total{key=...}`
+- Example alert: `litellm_budget_limit_exceeded{key=...}` tells you which agent hit budget
+- Dashboards: "Per-Agent Spend" showing budget remaining + burn rate per agent
+- Cost: ~5 minutes to add LiteLLM to scrape config, ~10 minutes for dashboard
+
+### Hard to Observe (Gaps)
+
+**Agent-Level Invocation Metrics Don't Exist in Prometheus**
+- The gap: you can see "controller is alive" and "pods are running", but NOT "agent was invoked N times", "error rate", "latency p95"
+- What's missing: `kagent_agent_invocations_total`, `kagent_agent_errors_total`, `kagent_agent_duration_seconds`
+- Example: your data-analyzer agent fails silently inside kagent (timeout, bad response format), but you have no metric to alert on it
+- Why it matters: pod is Running, controller is healthy, but agent is broken. You'll only notice if you're actively monitoring Slack/logs.
+- Workaround: **traces are the only source**. You must enable Tempo to see agent-level behavior.
+  ```
+  # In P1, enable traces (gated on redaction):
+  otel.tracing.enabled: true
+  otel.tracing.exporter.otlp.endpoint: http://alloy.monitoring.svc.cluster.local:4317
+  ```
+- Cost: high (requires Tempo + redaction + Alloy collector config)
+
+**PII Exposure in Traces (By Default, Not Optional)**
+- The gap: full LLM request/response content is embedded in every span
+- What gets exposed: agent prompt, user message, model response, full conversation history
+- Example: data-analyzer agent reads a Secret's value to analyze it, the Secret content appears in the span: `"secret_value: prod-api-key-xxx"` → visible in Tempo UI to anyone with dashboard access
+- Why it matters: Grafana Cloud is SaaS (your logs live on Grafana's infrastructure), and trace retention is months. Data exfiltration risk is real.
+- Workaround: two-layer redaction (both mandatory):
+  1. Env var at controller: `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=false` (NOT plumbed through Helm, must add via `controller.env`)
+  2. Alloy processor: drop `gcp.vertex.agent.llm_request` and `gcp.vertex.agent.llm_response` attributes before export
+  ```yaml
+  # Alloy processor example (in talos-repo monitoring config):
+  otelcol.processor.transform "drop_pii" {
+    log_statements {
+      context    = "resource"
+      statements = ["delete(attributes[\"gcp.vertex.agent.llm_request\"])",
+                    "delete(attributes[\"gcp.vertex.agent.llm_response\"])"]
+    }
+  }
+  ```
+- Verification: deploy a test agent, invoke it with a known-secret prompt, check Tempo — if secret appears in UI, redaction failed
+- Cost: significant (requires Alloy reconfig, env var plumbing, empirical verification)
+
+**Audit Trail is Missing**
+- The gap: no built-in audit log of "who invoked agent X at time T with result Y"
+- What's available: K8s audit log (Agent CRD creation/update only, not invocations), LiteLLM spend log (token counts only, not agent context)
+- Why it matters: compliance (who did what), cost chargeback (which team's agent burned money), incident forensics (which agent failed at 3am)
+- Workaround: derive from multiple sources:
+  1. K8s audit log: Agent CRD mutations (who created/modified the agent)
+  2. LiteLLM audit: per-key spend (budget enforcement, burn-rate alerts)
+  3. Tempo traces: invocation metadata (agent name, status, latency) if stored long-term
+  4. Slack (if human-in-the-loop): channel history shows approvals/denials
+- Cost: high (requires stitching logs from multiple systems, no single source of truth)
+
+---
+
+## Phase-Gated Observability: What You Get When
+
+| Phase | Signal | Cost | Integration |
+|---|---|---|---|
+| **P1 (now)** | Controller health (reconcile rate, errors). Pod health (restarts, unavailable replicas). LiteLLM spend. | Low | Helm toggle + scrape config + dashboard panels |
+| **P1 (blocking)** | Tempo traces (with PII redaction). Agent invocation counts, latency, error rates. | High | Alloy reconfig, env vars, redaction tuning, empirical testing |
+| **P1.5** | Loki logs (audit, tool calls). Structured metadata per invocation. | Medium | Alloy receiver, label discipline, log-level tuning |
+| **P2** | Incident forensics (full trace correlation, audit chain). Cost chargeback (per-agent, per-team breakdown). | Very High | Trace sampling, long-term retention, Loki search optimization, custom dashboards |
+
+---
+
+## Integration Checklist
+
+**Security (before first agent onboarding):**
+- [ ] L7 Cilium policy: agent→controller restricted to `/api/a2a/{own-ns}/*` + `/mcp` only
+- [ ] Per-agent ServiceAccount + zero-write Role for each agent
+- [ ] `auth.mode: trusted-proxy` (instead of unsecure)
+- [ ] Port-forward only (no Ingress for controller UI/API)
+- [ ] Kyverno admission: deny Agents with destructive tool names
+- [ ] CI check: `kubectl auth can-i --list` per agent SA (zero write verbs)
+
+**Observability (P1 minimum):**
+- [ ] `controller.metrics.enabled: true`
+- [ ] Prometheus scrape config for controller `8443/metrics`
+- [ ] Dashboard: "Controller Health" (reconcile rate, errors)
+- [ ] Dashboard: "Active Agents" (pod count, restart rate)
+- [ ] Dashboard: "LiteLLM Spend" (per-agent burn rate, budget remaining)
+- [ ] Alerts: `KagentControllerDown`, `KagentAgentCrashLooping`, `LiteLLMBudgetExceeded`
+
+**Observability (P1 blocking, if using agents):**
+- [ ] Alloy receiver: `applicationObservability.receivers.otlp.grpc` enabled
+- [ ] Alloy processor: drop PII attributes (llm_request, llm_response)
+- [ ] kagent env var: `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=false`
+- [ ] Tempo enabled in Grafana Cloud
+- [ ] Test: invoke agent, verify PII not in traces
+
+---
+
+## Observability Deep-Dive Scenarios
+
+### Scenario 1: Agent Pod Restarts Frequently (P1 Observable)
+```
+Alert fires: KagentAgentCrashLooping
+Prometheus query: increase(kube_pod_container_status_restarts_total[15m]) > 2
+
+Investigation (P1 tools):
+1. kubectl logs <pod> — check for OOM (memory limit hit) or init errors
+2. kubectl describe pod <pod> — check LastState.Reason (OOMKilled, Error, CrashLoopBackOff)
+3. kubectl top pod <pod> — no output (no metrics-server), fall back to manifest limits
+
+Problem likely: agent pod requests too small for workload, gets evicted
+Fix: increase requests/limits in Agent CRD
+```
+
+### Scenario 2: Agent Succeeds but Produces Wrong Result (P1.5 Requires Traces)
+```
+No P1 metric tells you this (controller is fine, pod is running, spend looks normal).
+You notice via Slack: "the data-analyzer agent's recommendations are off".
+
+Investigation (needs Tempo traces):
+1. Tempo search: traces where agent=data-analyzer, status=success
+2. Read span `generate_content`: check what prompt was sent, what response came back
+3. Find the issue: prompt was truncated (context window exceeded), model gave garbage
+4. Fix: implement longer-context model or reduce prior messages in context
+
+Without traces: impossible to debug. You're blind to what the agent actually does.
+```
+
+### Scenario 3: Unexpected Spend Spike (P1 Observable + P1.5 Needs Audit Trail)
+```
+Alert fires: LiteLLMBudgetExceeding (spend grew from $5/day to $500/day)
+
+Investigation (P1 tools):
+1. LiteLLM dashboard: which key burned the money?
+2. Find: kagent-kagent-data-analyzer key (the culprit)
+3. But you don't know WHY. Was it invoked 100x more? Longer prompts? New agent?
+
+Investigation (P1.5 audit trail needed):
+1. Tempo traces: count invocations of data-analyzer agent over time (spike at 2pm?)
+2. Loki logs: agent tool calls (which tools were invoked? did it loop?
+3. Slack thread: did someone trigger a large batch job?
+
+Solution without P1.5: kill the key, restore from backup, pray it doesn't recur.
+Solution with P1.5: pinpoint the cause (e.g., agent looped on same data), fix it, re-run audit.
+```
+
+These sections add concrete depth to security and observability challenges and integration paths.
+
 
 ### Pre-1.0 Churn
 **Risk:** CNCF Sandbox (earliest maturity tier, accepted May 2026) — not Incubating or Graduated. **Pre-1.0 API:** v1alpha2 since v0.8; breaking changes expected between minors. Active release cadence (multiple v0.10.0-beta and -rc within weeks).
