@@ -21,6 +21,8 @@ The real RBAC / OIDC / on-behalf-of story exists — but it is **commercial**: *
 
 Compounding this, kagent is **CNCF Sandbox** (accepted 2025-05-22 — the earliest maturity tier), **pre-1.0 with a fast-moving `v1alpha2`→`v1alpha3` schema**, and **maintainer-concentrated**: 7 of 8 active maintainers are Solo.io employees.
 
+**Important qualifier added after cross-checking the gateway pillar (see §5.1):** pairing kagent with **agentgateway** closes more of this gap than the OSS kagent distribution suggests on its own. agentgateway's CEL authorization applies to plain HTTP routes — not just MCP — so it can enforce method/path authorization against Keycloak claims on kagent's management API, exactly the surface `NoopAuthorizer` leaves open, plus per-tool authz on MCP calls. What it cannot reach is the **east-west** agent→controller escalation chain, which Solo answers with an Istio ambient waypoint (Enterprise); the OSS answers are the L7 Cilium policy, or a promising untested trick — routing `KAGENT_URL` through the gateway itself (§5.1, open question 9). This changes the practical posture from "network-perimeter hope" to "enforced boundary" for curated teams, without changing the verdict on untrusted self-service.
+
 **Recommendation in one line:** Adopt kagent in the lab now, but **gate it exactly as the July evaluation did** — single trusted operator, port-forward-only, per-agent zero-write RBAC, L7 network policy on agent→controller — and treat "self-service BYOA for untrusted internal teams" as **BLOCKED** on the OSS distribution. Before committing the DC build to kagent, seriously price-compare against **Solo Enterprise for kagent** (if you're willing to pay for the security layer) and **Rosso/Rossoctl** (IBM's SPIRE-native, identity-first alternative, though itself only at v0.7.0). For a pure "teams ship their own Deployment behind a thin platform contract" model, a **plain operator/Helm pattern** avoids the lock-in entirely and may be the honest answer if you don't need kagent's ADK conveniences.
 
 ---
@@ -132,6 +134,33 @@ This is the decisive section. **All three July-2026 findings reproduce on `main`
 
 ---
 
+## 5.1 Can agentgateway compensate for kagent's authorization gap?
+
+This deserves its own treatment, because it is the difference between "kagent is blocked" and "kagent is usable with a partner component." **Answer: substantially yes on three of four paths, and the fourth — the control-plane escalation chain — is exactly the one it cannot reach without a service mesh.**
+
+The enabling fact, verified from the [authorization docs](https://agentgateway.dev/docs/kubernetes/main/security/authorization/): agentgateway's CEL authorization is **not MCP-only**. *"Policies apply across all traffic types — HTTP routes, LLM providers, MCP servers, and agents"*, matching on `request.path`, `request.method`, `request.headers`, `source.address`, and `jwt.*` claims. That means a plain REST API can be authorized at the gateway — which is precisely what kagent's `NoopAuthorizer` fails to do.
+
+### What agentgateway DOES close (all OSS)
+
+| # | Path | Compensation | Confidence |
+|---|---|---|---|
+| C1 | **Human/API → kagent management API + UI (:8083)** | Front kagent with agentgateway; validate Keycloak JWTs at the listener; CEL policy on method+path — e.g. `POST/PUT/DELETE /api/agents` requires `jwt.groups.exists(g, g == "kagent-admin")`, everyone else read-only. **This is a direct substitute for the missing `NoopAuthorizer` on the surface that matters most for human misuse.** Pairs with kagent `auth.mode: trusted-proxy` so the identity the gateway asserts also lands in kagent's logs. | High — mechanism documented, this exact composition unverified |
+| C2 | **Agent → MCP tools** | Per-tool CEL authz (`mcp.tool.name`) at the gateway gives tool-level authorization kagent has no concept of. A read-only agent cannot reach a write tool even if its prompt is hijacked. | High — documented, first-class |
+| C3 | **Agent → LLM (egress)** | The officially documented pairing ([kagent integration](https://agentgateway.dev/docs/kubernetes/main/integrations/web-uis/kagent/)): kagent's model provider base URL points at agentgateway, which adds prompt guards, rate limits, and audit. Note this doc covers *only* the egress path — C1/C2 are architectures you design, not ones Solo documents for OSS. | High — vendor-documented |
+| C4 | **On-behalf-of to the Kubernetes API** | Solo's documented answer is [Enterprise STS](https://docs.solo.io/kagent/main/security/kube-authz/) ("exchange the user's token for one that the Kubernetes API server accepts"). **The OSS equivalent exists**: agentgateway's RFC 8693 token exchange (v1.4.0+) against Keycloak, plus K8s 1.36 structured authentication config trusting Keycloak as an OIDC issuer — so the API server accepts the exchanged token and normal Kubernetes RBAC applies per user. Standards-based, no Solo licence. | Medium — every component verified individually; the chain is unproven |
+
+### What it does NOT close
+
+- **[BLOCKER — unchanged] The control-plane escalation chain.** A prompt-injected agent pod calls the controller Service *directly* on :8083 (via `KAGENT_URL`). This is **east-west traffic that a north-south ingress gateway never sees.** Solo's own answer is an **Istio ambient waypoint** — AccessPolicies compile to `AgentgatewayEnterprisePolicy` enforced at a waypoint, and their docs are explicit that *"Access Policies work at L7 of the OSI Model, which means a Waypoint is needed"* — i.e. **Solo Enterprise + the ambient mesh**. The OSS answers remain: (a) the **L7 Cilium policy** of §4.2, restricting agent→controller to A2A/MCP paths — still mandatory; or (b) an untested but attractive idea: **repoint `KAGENT_URL` at agentgateway and have Cilium deny direct controller access**, making the gateway a mandatory chokepoint east-west without adopting a mesh. If (b) validates, agentgateway covers all four paths on OSS. **Add this to the lab plan (§10).**
+- **CRD-level access.** Anyone who can `kubectl apply` an `Agent` bypasses every gateway. That is Kubernetes RBAC + admission control (Kyverno), not a gateway problem — and it is why "teams self-serve via GitOps PR review" stays the tenancy model.
+- **Authorization *inside* kagent.** The gateway can gate the front door and the tool calls; it cannot make kagent's own object model tenant-aware. Namespace-filtered authz and A2A authz (explicitly out of scope for #1270) remain absent.
+
+### Net effect on the verdict
+
+The pairing **materially improves the single-operator and curated-teams postures** — C1 in particular turns "anyone reaching the API is admin" into "authorization enforced at a hardened Rust proxy against Keycloak claims", which is a real security boundary rather than a network-perimeter hope. It does **not** unblock *untrusted-team self-service*, because CRD-level access and the east-west escalation chain both survive it. So §4.2's ranking stands, with one softening: with agentgateway in front, the gate on **curated internal teams** (GitOps-reviewed CRDs, per-team namespaces) becomes defensible on OSS, where before it rested on port-forward-only isolation.
+
+---
+
 ## 6. Open-source alternatives
 
 Surveyed honestly on the same enterprise criteria. **None is a clear drop-in that solves the multi-team authz gap in OSS today**, but two change the calculus.
@@ -187,6 +216,7 @@ Surveyed honestly on the same enterprise criteria. **None is a clear drop-in tha
 2. Set **`controller.auth.mode: trusted-proxy`** with oauth2-proxy → Keycloak for authenticated identity-in-logs (even though authz stays Noop — you want the audit trail).
 3. **Single trusted operator only.** Port-forward-only; no ingress on controller/UI.
 4. **Mandatory L7 Cilium policy** on agent→controller restricted to A2A/MCP paths; validate exact paths/labels against the running controller before enforcing.
+4b. **Front kagent's management API/UI with agentgateway** once Keycloak and the gateway are up (§5.1 C1): Keycloak JWT validation at the listener plus a CEL policy gating mutating methods on `/api/*` by group claim. This is the closest thing to the authorization kagent lacks, and it is OSS. Route agent MCP tool calls through the gateway too (C2).
 5. **Per-agent ServiceAccounts with zero write verbs**; hand-author identities in Git (never auto-create). Kyverno admission to deny Agents carrying destructive tool names.
 6. Use the **already-deployed Postgres 17.5** (external DB) rather than the bundled dev Postgres; add pgvector only if you enable agent memory.
 7. Wire **LiteLLM** as the model endpoint with per-agent virtual keys (budgets/rate limits).
@@ -212,6 +242,8 @@ Surveyed honestly on the same enterprise criteria. **None is a clear drop-in tha
 6. **OTLP genai-capture suppression** — verify `OTEL_INSTRUMENTATION_GENAI_CAPTURE_MESSAGE_CONTENT=false` reaches agent pods when set via `controller.env`, specifically on the Python ADK runtime.
 7. **v0.9.12 vs v0.10 CRD migration** — confirm whether adopting v0.10 later forces a `v1alpha2`→`v1alpha3` migration and what the blast radius is (the substrate `SandboxAgent`/`AgentTemplate` types suggest a non-trivial model shift).
 8. **Rosso hands-on** — does its SPIRE-native identity + "Ready" authorization actually deliver enforced per-agent/per-user isolation at v0.7.0, and how heavy is the SPIRE + agent-sandbox + ambient dependency in your Talos lab?
+9. **The east-west chokepoint hypothesis (§5.1)** — set `KAGENT_URL` to an agentgateway address, deny direct agent→controller traffic in Cilium, and confirm agent A2A/MCP still works while management calls are refused by gateway CEL policy. If this holds, agentgateway covers all four enforcement paths on OSS and the Istio-ambient/Enterprise waypoint is avoidable. **Highest-value single experiment in this report.**
+10. **CEL policy on kagent's REST surface (§5.1 C1)** — confirm `request.method` + `request.path` matching behaves against kagent's actual routes, and that `auth.mode: trusted-proxy` consumes the identity header agentgateway asserts (header name/claim alignment).
 
 ---
 

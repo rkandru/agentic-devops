@@ -28,7 +28,7 @@ The stack composes: **Keycloak (adopt) → agentgateway OSS (adopt) → LiteLLM 
 | # | Blocker | Severity | Source | Action |
 |---|---|---|---|---|
 | B1 | **Deployed LiteLLM v1.77.3 is vulnerable to a CVSS 9.9 priv-esc→RCE chain** (CVE-2026-47101/47102/40217; complete fix v1.83.14). Also predates the weak-password-hash and `/config/update` fixes. Lab perimeter (no ingress, default-deny) limits exposure, but this is the platform's spend system of record. | **BLOCKER (security)** | [byok §3, §4.2](../byok-inference/byok-inference.md) | Upgrade to v1.98.0; rehearse the 21-minor Prisma migration on a DB copy; pin image by digest (Mar 2026 PyPI compromise); hold the pin through the Rust-core cutover (2026-12-01). |
-| B2 | **kagent OSS authorization is permit-everything** (`NoopAuthorizer` in every auth mode; `auth.mode: unsecure` default falls back to `admin@kagent.dev`; #1270 open, unassigned, scope excludes namespace filtering/A2A authz/audit). Port-8083 control-plane escalation chain from agent pods is intact. | **BLOCKER (multi-team)** / MAJOR (single-operator, mitigable) | [kagent §4.2](../kagent-runtime/kagent-runtime.md) | Lab: single operator only, `trusted-proxy` for identity, mandatory L7 Cilium policy on agent→controller, per-agent zero-write RBAC. Never onboard untrusted teams on OSS kagent. |
+| B2 | **kagent OSS authorization is permit-everything** (`NoopAuthorizer` in every auth mode; `auth.mode: unsecure` default falls back to `admin@kagent.dev`; #1270 open, unassigned, scope excludes namespace filtering/A2A authz/audit). Port-8083 control-plane escalation chain from agent pods is intact. | **BLOCKER (untrusted self-service)** / MAJOR (curated teams & single-operator, mitigable) | [kagent §4.2, §5.1](../kagent-runtime/kagent-runtime.md) | **Partly compensated by agentgateway** — see §7. Front kagent's API with gateway CEL authz on method+path against Keycloak claims; per-tool MCP authz; `trusted-proxy` for identity. Still required: L7 Cilium policy on agent→controller, per-agent zero-write RBAC, GitOps review of CRDs. Never onboard untrusted teams on OSS kagent. |
 | B3 | **"Teams bring personal API keys" violates provider ToS** — the naive BYOK reading is off the table. | **BLOCKER (design)** — resolved by redesign | [byok §2.3](../byok-inference/byok-inference.md) | Adopt platform policy: one org Anthropic account → Console workspace per team (provider-side spend caps + rate limits) → workspace key encrypted in LiteLLM → teams see only virtual keys. |
 
 ### 3.2 Major — need a compensating control that is ours to build/operate
@@ -78,11 +78,29 @@ Sequencing in words: **fix the security debt, then identity, then the gateway, t
 
 1. **Cilium × agentgateway** — GatewayClass non-contention, xDS under default-deny, egress holes (M7).
 2. **End-to-end token exchange** — user token (aud: gateway) → agentgateway `oauthTokenExchange` → Keycloak 26.7 → narrowed token → downstream; claims survival (groups, azp). Both sides claim it; nobody has proven it in this stack.
-3. **kagent escalation test** — management call from a BYO agent pod as `admin@kagent.dev`; confirm the L7 policy blocks it; validate exact A2A paths for the policy.
+3. **kagent escalation test** — management call from a BYO agent pod as `admin@kagent.dev`; confirm the L7 policy blocks it; validate exact A2A paths for the policy. **Then the §7 chokepoint hypothesis**: point `KAGENT_URL` at agentgateway, deny direct controller access in Cilium, and check A2A/MCP still work while management calls are refused by CEL policy. If it holds, the last enforcement gap closes on OSS and the Enterprise/ambient waypoint is avoidable — the highest-value single experiment in this research.
 4. **LiteLLM 1.77.3→1.98.0 migration rehearsal** on a DB copy; then per-team credential routing tier/behavior; then OTel v2 live-trace capture to fix the redaction contract with the LGTM pillar.
 5. **Talos wiring** — K8s 1.36 structured authentication config machine patch for kubectl OIDC; (later) SPIFFE CSI behavior on Talos.
 6. **agoda llm-traces plugin vs LiteLLM v2 spans on Grafana 13.2** — decides plugin vs OpenLIT for LLM-trace UX.
 
+## 7. The composition that carries the platform: agentgateway in front of kagent
+
+The pillar reports were written independently, and the most consequential finding only appears when two of them are read together. kagent's authorization gap (B2) and agentgateway's capabilities are **complementary in a way that changes the practical risk posture** — detailed in [kagent §5.1](../kagent-runtime/kagent-runtime.md).
+
+The enabling fact: agentgateway's CEL authorization applies to **plain HTTP routes**, not only MCP — matching on `request.method`, `request.path`, and `jwt.*` claims. So the management API that kagent leaves wide open can be authorized at the gateway against Keycloak claims.
+
+| Enforcement path | Covered by | Status |
+|---|---|---|
+| Human/API → kagent management API + UI | agentgateway CEL on method+path + Keycloak JWT | **OSS ✓** — the direct `NoopAuthorizer` substitute |
+| Agent → MCP tools | agentgateway per-tool CEL (`mcp.tool.name`) | **OSS ✓** — documented, first-class |
+| Agent → LLM egress | agentgateway fronting the model provider (→ LiteLLM here) | **OSS ✓** — the officially documented kagent pairing |
+| On-behalf-of → Kubernetes API | agentgateway RFC 8693 exchange (v1.4.0+) → Keycloak → K8s 1.36 structured auth | **OSS path exists** (Solo's documented answer is Enterprise STS); chain unproven |
+| **Agent → controller :8083 (escalation chain)** | **Not reachable by a north-south gateway** | **Gap** — Solo's answer is an Istio ambient waypoint (Enterprise). OSS: L7 Cilium policy (mandatory today), or the untested `KAGENT_URL`-through-the-gateway chokepoint |
+
+**Why this matters for the product goal:** it moves curated multi-team use from "safe because nothing is exposed" to "safe because a hardened Rust proxy enforces Keycloak-claim authorization" — a real boundary. It does **not** unblock untrusted self-service, because `kubectl apply` on an `Agent` CRD bypasses every gateway and the east-west chain survives. The bake-off in §5 still stands.
+
+**Consequence for sequencing:** this raises the priority of Keycloak and agentgateway relative to kagent — they are not merely adjacent pillars, they are kagent's missing security layer. §4's order already reflects this; §7 is the reason it is not negotiable.
+
 ---
 
-*Every severity and claim above traces to a section of the six pillar reports; nothing new is asserted here. The pillar reports carry the version pins and primary-source citations.*
+*Every severity and claim above traces to a section of the six pillar reports; nothing new is asserted here except §7, which is a composition of the kagent and agentgateway findings verified against agentgateway's authorization and kagent-integration docs. The pillar reports carry the version pins and primary-source citations.*
