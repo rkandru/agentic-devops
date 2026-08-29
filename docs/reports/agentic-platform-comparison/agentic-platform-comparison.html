@@ -1,0 +1,703 @@
+<title>Agentic Platform Seams</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
+
+<style>
+:root{
+  --bg:#FBFCFD; --surface:#FFFFFF; --surface-2:#F4F7F9;
+  --ink:#111820; --slate:#5A6672; --faint:#8A96A1;
+  --hair:#E3E8ED; --hair-strong:#CFD8E0;
+  --accent:#1F5FA8; --accent-soft:#EAF1FA;
+  --adopt:#1B7F5A; --adopt-soft:#E6F4EE;
+  --caution:#B5761F; --caution-soft:#FBF1E2;
+  --blocked:#B4453C; --blocked-soft:#FBEDEC;
+  --shadow:0 1px 2px rgba(17,24,32,.04),0 8px 24px rgba(17,24,32,.05);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0E1216; --surface:#151B21; --surface-2:#1A2229;
+    --ink:#E6EBEF; --slate:#9DAAB5; --faint:#75828D;
+    --hair:#232C34; --hair-strong:#33404A;
+    --accent:#6BA5E7; --accent-soft:#16283C;
+    --adopt:#4DBE8E; --adopt-soft:#13291F;
+    --caution:#E0A44C; --caution-soft:#2C2214;
+    --blocked:#E8756A; --blocked-soft:#2E1917;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.35);
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0E1216; --surface:#151B21; --surface-2:#1A2229;
+  --ink:#E6EBEF; --slate:#9DAAB5; --faint:#75828D;
+  --hair:#232C34; --hair-strong:#33404A;
+  --accent:#6BA5E7; --accent-soft:#16283C;
+  --adopt:#4DBE8E; --adopt-soft:#13291F;
+  --caution:#E0A44C; --caution-soft:#2C2214;
+  --blocked:#E8756A; --blocked-soft:#2E1917;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.35);
+}
+
+*{box-sizing:border-box}
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font-family:"Source Serif 4",Georgia,serif;
+  font-size:17px; line-height:1.65;
+  -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:1180px;margin:0 auto;padding:0 28px}
+.col{max-width:68ch}
+
+h1,h2,h3,h4,.ui{font-family:"IBM Plex Sans",system-ui,-apple-system,sans-serif}
+h1{font-size:clamp(2.1rem,4.6vw,3.15rem);line-height:1.05;letter-spacing:-.028em;font-weight:600;margin:0;text-wrap:balance}
+h2{font-size:clamp(1.5rem,2.6vw,1.95rem);line-height:1.15;letter-spacing:-.02em;font-weight:600;margin:0 0 .5rem;text-wrap:balance}
+h3{font-size:1.18rem;line-height:1.25;letter-spacing:-.012em;font-weight:600;margin:0 0 .35rem;text-wrap:balance}
+h4{font-size:.95rem;font-weight:600;margin:0 0 .3rem;letter-spacing:-.005em}
+p{margin:0 0 1.05rem}
+a{color:var(--accent);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--accent) 30%,transparent)}
+a:hover{border-bottom-color:var(--accent)}
+a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:3px}
+strong{font-weight:600}
+code,.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.855em;font-variant-numeric:tabular-nums}
+code{background:var(--surface-2);border:1px solid var(--hair);border-radius:4px;padding:.08em .34em;white-space:nowrap}
+
+.eyebrow{font-family:"IBM Plex Sans",sans-serif;font-size:.7rem;font-weight:600;letter-spacing:.13em;text-transform:uppercase;color:var(--faint);margin:0 0 .7rem}
+
+/* ---------- masthead ---------- */
+header.top{border-bottom:1px solid var(--hair);padding:64px 0 46px;margin-bottom:56px;background:var(--surface)}
+.lede{font-size:1.16rem;color:var(--slate);margin-top:1.4rem;max-width:60ch}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:26px}
+.meta span{font-family:"IBM Plex Mono",monospace;font-size:.72rem;color:var(--slate);background:var(--surface-2);border:1px solid var(--hair);border-radius:100px;padding:5px 12px}
+
+/* ---------- sections ---------- */
+section{margin-bottom:76px;scroll-margin-top:20px}
+.sec-head{border-top:2px solid var(--ink);padding-top:14px;margin-bottom:26px}
+
+/* ---------- verdict ---------- */
+.verdict{background:var(--surface);border:1px solid var(--hair);border-radius:12px;padding:30px 32px;box-shadow:var(--shadow)}
+.verdict p:last-child{margin-bottom:0}
+.vgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(232px,1fr));gap:14px;margin-top:26px}
+.vcard{background:var(--surface);border:1px solid var(--hair);border-left:3px solid var(--hair-strong);border-radius:8px;padding:16px 18px}
+.vcard.a{border-left-color:var(--adopt)}
+.vcard.c{border-left-color:var(--caution)}
+.vcard.b{border-left-color:var(--blocked)}
+.vcard h4{font-size:.83rem;text-transform:uppercase;letter-spacing:.06em;color:var(--faint)}
+.vcard p{font-size:.95rem;margin:0;color:var(--slate);line-height:1.55}
+.vcard .big{font-family:"IBM Plex Sans",sans-serif;font-size:1.05rem;font-weight:600;color:var(--ink);display:block;margin-bottom:.3rem;line-height:1.3}
+
+/* ---------- pills ---------- */
+.pill{display:inline-block;font-family:"IBM Plex Sans",sans-serif;font-size:.68rem;font-weight:600;letter-spacing:.05em;text-transform:uppercase;padding:3px 9px;border-radius:100px;border:1px solid;white-space:nowrap;vertical-align:middle}
+.p-adopt{color:var(--adopt);background:var(--adopt-soft);border-color:color-mix(in srgb,var(--adopt) 32%,transparent)}
+.p-caution{color:var(--caution);background:var(--caution-soft);border-color:color-mix(in srgb,var(--caution) 32%,transparent)}
+.p-blocked{color:var(--blocked);background:var(--blocked-soft);border-color:color-mix(in srgb,var(--blocked) 32%,transparent)}
+.p-neutral{color:var(--slate);background:var(--surface-2);border-color:var(--hair-strong)}
+
+/* ---------- seam rulings ---------- */
+.seam{background:var(--surface);border:1px solid var(--hair);border-radius:12px;margin-bottom:22px;overflow:hidden;box-shadow:var(--shadow)}
+.seam-hd{display:flex;flex-wrap:wrap;align-items:baseline;gap:12px;padding:20px 26px 0}
+.seam-hd h3{margin:0;flex:1 1 320px}
+.seam-body{padding:12px 26px 8px}
+.seam-body>p{max-width:72ch}
+.ruling{background:var(--accent-soft);border-top:1px solid var(--hair);padding:18px 26px;display:grid;grid-template-columns:auto 1fr;gap:6px 16px;align-items:baseline}
+.ruling dt{font-family:"IBM Plex Sans",sans-serif;font-size:.68rem;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--faint)}
+.ruling dd{margin:0;font-size:.97rem;line-height:1.55}
+.ruling dd.owner{font-family:"IBM Plex Sans",sans-serif;font-weight:600;color:var(--ink)}
+
+/* ---------- tables ---------- */
+.scroller{overflow-x:auto;border:1px solid var(--hair);border-radius:10px;background:var(--surface);margin:0 0 12px;-webkit-overflow-scrolling:touch}
+table{border-collapse:collapse;width:100%;min-width:660px;font-family:"IBM Plex Sans",sans-serif;font-size:.87rem}
+th,td{text-align:left;padding:11px 15px;border-bottom:1px solid var(--hair);vertical-align:top;line-height:1.45}
+thead th{background:var(--surface-2);font-size:.72rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--slate);position:sticky;top:0;white-space:nowrap}
+tbody tr:last-child td{border-bottom:none}
+tbody tr:hover{background:var(--surface-2)}
+td.num,th.num{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.k{font-weight:600;color:var(--ink);white-space:nowrap}
+.tnote{font-size:.83rem;color:var(--faint);font-family:"IBM Plex Sans",sans-serif;margin:0 0 32px;max-width:78ch}
+
+/* ---------- diagram ---------- */
+figure{margin:0 0 14px}
+.diagram{background:var(--surface);border:1px solid var(--hair);border-radius:12px;padding:22px;overflow-x:auto;box-shadow:var(--shadow)}
+.diagram svg{display:block;min-width:820px;width:100%;height:auto}
+.d-label{font-family:"IBM Plex Sans",sans-serif;font-size:10px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;fill:var(--faint)}
+.d-name{font-family:"IBM Plex Sans",sans-serif;font-size:13px;font-weight:600;fill:var(--ink)}
+.d-sub{font-family:"IBM Plex Mono",monospace;font-size:9.5px;fill:var(--slate)}
+.d-note{font-family:"IBM Plex Sans",sans-serif;font-size:10.5px;fill:var(--faint);font-style:italic}
+.box-new{fill:var(--surface);stroke:var(--accent);stroke-width:1.5}
+.box-have{fill:var(--surface-2);stroke:var(--hair-strong);stroke-width:1.5;stroke-dasharray:5 3}
+.box-hold{fill:var(--surface);stroke:var(--caution);stroke-width:1.5}
+.band{fill:var(--surface-2);opacity:.45}
+.flow{stroke:var(--hair-strong);stroke-width:1.5;fill:none}
+.legend-txt{font-family:"IBM Plex Sans",sans-serif;font-size:11px;fill:var(--slate)}
+
+/* ---------- misc blocks ---------- */
+.callout{background:var(--surface-2);border:1px solid var(--hair);border-left:3px solid var(--caution);border-radius:8px;padding:16px 20px;margin:0 0 22px;font-size:.97rem}
+.callout.bad{border-left-color:var(--blocked)}
+.callout.good{border-left-color:var(--adopt)}
+.callout p:last-child{margin-bottom:0}
+.callout strong{font-family:"IBM Plex Sans",sans-serif}
+
+ul.tight{margin:0 0 1.1rem;padding-left:1.15rem}
+ul.tight li{margin-bottom:.42rem}
+ul.tight li::marker{color:var(--faint)}
+
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:18px;margin-bottom:22px}
+.panel{background:var(--surface);border:1px solid var(--hair);border-radius:10px;padding:20px 22px}
+.panel h4{font-size:.98rem;margin-bottom:.5rem}
+.panel ul{margin:0;padding-left:1.1rem;font-size:.94rem}
+.panel li{margin-bottom:.4rem}
+
+/* roadmap — the one real sequence */
+.road{list-style:none;margin:0;padding:0;counter-reset:ph}
+.road li{position:relative;padding:0 0 26px 62px;border-left:1px solid var(--hair);margin-left:16px}
+.road li:last-child{border-left-color:transparent;padding-bottom:0}
+.road li::before{
+  counter-increment:ph;content:"P" counter(ph,decimal);
+  position:absolute;left:-16px;top:-2px;width:33px;height:33px;border-radius:50%;
+  background:var(--surface);border:1.5px solid var(--hair-strong);color:var(--slate);
+  font-family:"IBM Plex Mono",monospace;font-size:.72rem;font-weight:600;
+  display:flex;align-items:center;justify-content:center;
+}
+.road li.now::before{border-color:var(--accent);color:var(--accent)}
+.road h4{margin-bottom:.25rem}
+.road p{font-size:.95rem;color:var(--slate);margin:0}
+
+details{border:1px solid var(--hair);border-radius:9px;background:var(--surface);padding:0;margin-bottom:10px}
+summary{cursor:pointer;padding:13px 18px;font-family:"IBM Plex Sans",sans-serif;font-weight:600;font-size:.93rem;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"›";display:inline-block;margin-right:10px;color:var(--faint);transition:transform .15s}
+details[open] summary::before{transform:rotate(90deg)}
+details .dbody{padding:0 18px 16px;font-size:.94rem;color:var(--slate)}
+details .dbody p:last-child{margin-bottom:0}
+
+footer{border-top:1px solid var(--hair);margin-top:20px;padding:34px 0 60px;color:var(--faint);font-size:.86rem;font-family:"IBM Plex Sans",sans-serif}
+
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media (max-width:640px){
+  body{font-size:16px}
+  .wrap{padding:0 18px}
+  header.top{padding:44px 0 34px;margin-bottom:40px}
+  .ruling{grid-template-columns:1fr;gap:2px 0}
+  .ruling dt{margin-top:8px}
+  .seam-hd,.seam-body,.ruling{padding-left:18px;padding-right:18px}
+}
+</style>
+
+<header class="top">
+  <div class="wrap">
+    <p class="eyebrow">Platform evaluation · August 2026</p>
+    <h1>Agentic Platform Seams</h1>
+    <p class="lede">Where an open-source agent stack overlaps itself, what it still can't do, and whether Databricks is worth buying instead — assessed against a substrate that already runs Kubernetes, Cilium, Keycloak and Grafana LGTM.</p>
+    <div class="meta">
+      <span>6 research streams</span>
+      <span>5 contested seams</span>
+      <span>10 capability gaps</span>
+      <span>5 enterprise platforms</span>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+<!-- ============ VERDICT ============ -->
+<section id="verdict">
+  <div class="sec-head"><h2>The verdict</h2></div>
+  <div class="verdict col" style="max-width:none">
+    <p style="font-size:1.06rem"><strong>Neither build nor buy — split the stack by layer.</strong> Your substrate already does most of the expensive work, which makes the <em>gateway, model and observability</em> layers cheap to self-host and genuinely good. The <em>agent runtime</em> layer is where open source is weakest, and the honest recommendation is to stay narrow there rather than pretend the gap isn't real.</p>
+    <p>The decisive finding isn't a feature comparison. It's that <strong>kagent has no authorization at all</strong> — a <code>NoopAuthorizer</code> that permits everything, cluster-wide, to anyone who reaches the API. Issue <a href="https://github.com/kagent-dev/kagent/issues/1270">#1270</a> is open, unassigned, and in Backlog since February 2026. No identity layer you place underneath it changes this, because it governs kagent's <em>own</em> control plane. That single fact caps kagent as a single-operator tool and pushes multi-team self-service out of reach on any near-term horizon.</p>
+    <p style="margin-bottom:0">Databricks, meanwhile, clears both of your hard integration constraints — documented Keycloak SSO, and MLflow tracing that exports OTel to your own Tempo — and prices inference at exact parity with calling Anthropic directly. It is a more credible candidate than a self-hosting team usually expects. It just never runs on your cluster, and the ~4–5× cost delta is platform overhead rather than tokens.</p>
+  </div>
+
+  <div class="vgrid">
+    <div class="vcard a">
+      <h4>Adopt now</h4>
+      <p><span class="big">agentgateway + LiteLLM, layered</span>Gateway in front for MCP/A2A/authz; LiteLLM behind as the system of record for keys, budgets and spend.</p>
+    </div>
+    <div class="vcard c">
+      <h4>Adopt, scoped</h4>
+      <p><span class="big">kagent — single operator</span>Read-only agents only, port-forward perimeter. Multi-team onboarding blocked until #1270 ships.</p>
+    </div>
+    <div class="vcard b">
+      <h4>Don't adopt yet</h4>
+      <p><span class="big">Rosso (ex-Kagenti)</span>Pre-1.0, IBM-owned, mid-rename. agentgateway now does the delegation job natively.</p>
+    </div>
+    <div class="vcard">
+      <h4>Don't add</h4>
+      <p><span class="big">Langfuse</span>LGTM already runs. Three new stateful services isn't worth it until prompt versioning or dataset replay actually blocks you.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ LAYER MAP ============ -->
+<section id="map">
+  <div class="sec-head">
+    <h2>The layer map</h2>
+    <p class="col" style="margin-bottom:0;color:var(--slate)">What you already operate, versus what an agentic platform adds on top. The overlaps that need a ruling are marked.</p>
+  </div>
+
+  <figure>
+    <div class="diagram">
+      <svg viewBox="0 0 900 600" role="img" aria-labelledby="dtitle ddesc">
+        <title id="dtitle">Agentic platform layer map</title>
+        <desc id="ddesc">A vertical stack. Existing substrate at the base: Kubernetes with Cilium, Keycloak, Grafana LGTM, ArgoCD and Postgres. Above it, added layers: LiteLLM as model gateway, agentgateway as agent and tool gateway, kagent as agent runtime, and the agents themselves. Observability flows from every layer down into the existing LGTM stack.</desc>
+
+        <!-- ===== agents ===== -->
+        <text x="14" y="34" class="d-label">Agents</text>
+        <rect x="120" y="16" width="180" height="52" rx="7" class="box-new"/>
+        <text x="136" y="38" class="d-name">HolmesGPT</text>
+        <text x="136" y="55" class="d-sub">alert investigation</text>
+
+        <rect x="312" y="16" width="180" height="52" rx="7" class="box-new"/>
+        <text x="328" y="38" class="d-name">Custom agents</text>
+        <text x="328" y="55" class="d-sub">ADK · LangGraph · BYO</text>
+
+        <text x="512" y="40" class="d-note">each holds its own LiteLLM virtual key</text>
+
+        <!-- ===== runtime ===== -->
+        <text x="14" y="118" class="d-label">Runtime</text>
+        <rect x="120" y="96" width="372" height="62" rx="7" class="box-hold"/>
+        <text x="136" y="120" class="d-name">kagent</text>
+        <text x="136" y="137" class="d-sub">Agent · ModelConfig · MCPServer · Memory CRDs</text>
+        <text x="136" y="151" class="d-sub">CNCF Sandbox · v0.9.12 stable</text>
+        <rect x="404" y="108" width="76" height="19" rx="9.5" fill="var(--caution-soft)" stroke="var(--caution)" stroke-width="1"/>
+        <text x="442" y="121.5" text-anchor="middle" class="d-sub" style="fill:var(--caution);font-weight:600">SCOPED</text>
+        <text x="512" y="124" class="d-note">no authz (#1270) — single operator</text>
+        <text x="512" y="141" class="d-note">memory CRD calls LiteLLM for embeddings</text>
+
+        <!-- ===== agent gateway ===== -->
+        <text x="14" y="208" class="d-label">Agent +<tspan x="14" dy="13">tool GW</tspan></text>
+        <rect x="120" y="186" width="372" height="62" rx="7" class="box-new"/>
+        <text x="136" y="210" class="d-name">agentgateway</text>
+        <text x="136" y="227" class="d-sub">MCP federation · A2A · CEL tool authz</text>
+        <text x="136" y="241" class="d-sub">JWT validation · RFC 8693 token exchange</text>
+        <text x="512" y="214" class="d-note">validates Keycloak tokens →</text>
+        <text x="512" y="231" class="d-note">hands LiteLLM a static virtual key</text>
+
+        <!-- ===== model gateway ===== -->
+        <text x="14" y="298" class="d-label">Model GW</text>
+        <rect x="120" y="276" width="372" height="62" rx="7" class="box-new"/>
+        <text x="136" y="300" class="d-name">LiteLLM</text>
+        <text x="136" y="317" class="d-sub">virtual keys · budgets · spend ledger</text>
+        <text x="136" y="331" class="d-sub">140+ providers · Postgres-backed</text>
+        <text x="512" y="304" class="d-note">system of record for cost</text>
+        <text x="512" y="321" class="d-note">OSS JWT auth is Enterprise-gated</text>
+
+        <!-- flow arrows down the left of the boxes -->
+        <path class="flow" d="M110 42 L96 42 L96 570" marker-end="url(#ar)"/>
+        <path class="flow" d="M96 127 L112 127" marker-end="url(#ar)"/>
+        <path class="flow" d="M96 217 L112 217" marker-end="url(#ar)"/>
+        <path class="flow" d="M96 307 L112 307" marker-end="url(#ar)"/>
+        <defs>
+          <marker id="ar" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
+            <path d="M0 0 L7 3.5 L0 7 z" fill="var(--hair-strong)"/>
+          </marker>
+        </defs>
+
+        <!-- ===== substrate band ===== -->
+        <rect x="8" y="378" width="884" height="152" rx="10" class="band"/>
+        <text x="24" y="402" class="d-label" style="fill:var(--slate)">Already running — the substrate</text>
+
+        <rect x="24" y="414" width="164" height="56" rx="7" class="box-have"/>
+        <text x="38" y="437" class="d-name">Kubernetes</text>
+        <text x="38" y="454" class="d-sub">Talos · Cilium netpol</text>
+
+        <rect x="200" y="414" width="152" height="56" rx="7" class="box-have"/>
+        <text x="214" y="437" class="d-name">Keycloak</text>
+        <text x="214" y="454" class="d-sub">OIDC · token exchange</text>
+
+        <rect x="364" y="414" width="164" height="56" rx="7" class="box-have"/>
+        <text x="378" y="437" class="d-name">Grafana LGTM</text>
+        <text x="378" y="454" class="d-sub">Loki Tempo Mimir Alloy</text>
+
+        <rect x="540" y="414" width="146" height="56" rx="7" class="box-have"/>
+        <text x="554" y="437" class="d-name">ArgoCD</text>
+        <text x="554" y="454" class="d-sub">GitOps delivery</text>
+
+        <rect x="698" y="414" width="170" height="56" rx="7" class="box-have"/>
+        <text x="712" y="437" class="d-name">Postgres</text>
+        <text x="712" y="454" class="d-sub">+ pgvector</text>
+
+        <text x="24" y="500" class="d-note">Cilium default-deny egress is the platform boundary · Keycloak is the IdP of record · every added layer emits OTel into the existing Alloy pipeline</text>
+        <text x="24" y="518" class="d-note">Nothing in the substrate is being re-evaluated. Candidates are judged on how cleanly they integrate with it.</text>
+
+        <!-- legend -->
+        <rect x="24" y="552" width="15" height="15" rx="4" class="box-new"/>
+        <text x="47" y="564" class="legend-txt">Add</text>
+        <rect x="98" y="552" width="15" height="15" rx="4" class="box-hold"/>
+        <text x="121" y="564" class="legend-txt">Add, scoped</text>
+        <rect x="222" y="552" width="15" height="15" rx="4" class="box-have"/>
+        <text x="245" y="564" class="legend-txt">Already running</text>
+      </svg>
+    </div>
+  </figure>
+  <p class="tnote">Rosso (ex-Kagenti) does not appear on this map. Its identity role is absorbed by agentgateway's July 2026 token-exchange support — see the second seam ruling.</p>
+</section>
+
+<!-- ============ SEAMS ============ -->
+<section id="seams">
+  <div class="sec-head">
+    <h2>Five contested seams</h2>
+    <p class="col" style="margin-bottom:0;color:var(--slate)">These components overlap each other. Listing features side by side doesn't resolve that — each seam needs a named owner and a reason, or you end up running two systems that both think they're in charge.</p>
+  </div>
+
+  <!-- seam 1 -->
+  <article class="seam">
+    <div class="seam-hd">
+      <h3>agentgateway <span style="color:var(--faint);font-weight:400">vs</span> LiteLLM</h3>
+      <span class="pill p-neutral">Both want to be the LLM gateway</span>
+    </div>
+    <div class="seam-body">
+      <p>agentgateway's benchmark against LiteLLM is striking — 36,933 QPS versus 3,198, and 22 MB of memory versus 11.8 GB. It's a Rust data plane against a Python proxy, and the authors are careful to note it isolates proxy overhead against a mock backend rather than measuring feature completeness. Read as a replacement argument, it's misleading.</p>
+      <p>The features you actually depend on are the ones agentgateway's open-source build doesn't have. Its "virtual keys" are a do-it-yourself composition of hashed keys in a ConfigMap, a token rate-limit policy, and Prometheus metrics you attribute yourself. There is no persistent spend ledger, and budget enforcement is post-hoc — it reads the <code>usage</code> field off the response, so the request that busts your budget completes and the <em>next</em> one gets a 429. The polished version of exactly this capability — an <code>EnterpriseAgentgatewayBudget</code> CRD, a cost-management UI, centralized key management — is Solo Enterprise-only. It also carries roughly 20 providers against LiteLLM's 140+, and has no response caching.</p>
+      <p>What it does have, and LiteLLM structurally cannot, is protocol awareness: MCP server federation and multiplexing, per-tool authorization expressed in CEL, full MCP OAuth resource-server compliance, A2A as a first-class backend type, and native Gateway API integration that fits your GitOps model.</p>
+    </div>
+    <dl class="ruling">
+      <dt>Owner</dt>
+      <dd class="owner">Layer both — agentgateway in front, LiteLLM behind</dd>
+      <dt>Reason</dt>
+      <dd>They aren't competing for the same job once you look past the shared "gateway" label. agentgateway owns the protocol edge: MCP federation, A2A, tool-level authz, Keycloak JWT validation. LiteLLM stays the system of record for keys, budgets, spend history and provider breadth. Collapsing to agentgateway alone means buying Solo Enterprise to get back what LiteLLM gives you for free.</dd>
+      <dt>Cost</dt>
+      <dd>Two systems to operate and two places auth can be configured. Watch policy ordering if you run agentgateway's own rate limiting in the same path as LiteLLM's — its guardrail rejections still consume quota.</dd>
+    </dl>
+  </article>
+
+  <!-- seam 2 -->
+  <article class="seam">
+    <div class="seam-hd">
+      <h3>Keycloak <span style="color:var(--faint);font-weight:400">vs</span> SPIFFE <span style="color:var(--faint);font-weight:400">vs</span> kagent's own auth</h3>
+      <span class="pill p-neutral">Three identity stories, one platform</span>
+    </div>
+    <div class="seam-body">
+      <p>The split is real and worth keeping: Keycloak answers <em>on behalf of whom</em> (human identity, OIDC, session-scoped), SPIFFE/SPIRE answers <em>which exact workload is calling</em> (short-lived, attested, auto-rotating). They bridge through RFC 8693 token exchange, which has been GA in Keycloak since 26.2 — not a preview flag.</p>
+      <p>The complication is a hard constraint on your stack: <strong>LiteLLM's JWT/OIDC auth is Enterprise-gated</strong>, confirmed on their own docs. Open-source LiteLLM validates static virtual keys, not Keycloak tokens per caller. So something upstream has to do the translation.</p>
+      <p>As of July 2026, agentgateway does — it shipped native token exchange, JWT assertion and Entra OBO. It already validates Keycloak JWTs against a JWKS with a first-party Keycloak setup guide, and exposes validated claims to CEL rules for genuine claims-based routing. kagent, by contrast, has no native OIDC client at all: <code>auth.mode: proxy</code> trusts a JWT injected by an oauth2-proxy in front of it, and the documented examples are Cognito, Okta and Dex — Keycloak should work identically but is untested.</p>
+    </div>
+    <dl class="ruling">
+      <dt>Owner</dt>
+      <dd class="owner">Keycloak issues; agentgateway executes delegation</dd>
+      <dt>Reason</dt>
+      <dd>Keycloak stays the sole issuer — none of these tools reimplement token issuance or user management, they all consume it. Put the RFC 8693 exchange in agentgateway, which is already your gateway and now does it natively. That resolves the LiteLLM Enterprise gap without paying for it, and gives you one place where scope and audience rules live.</dd>
+      <dt>Avoid</dt>
+      <dd>Running Rosso's AuthBridge <em>and</em> agentgateway. Both would independently call Keycloak's token endpoint for the same hop — redundant, and two places for scope policy to drift apart.</dd>
+    </dl>
+  </article>
+
+  <!-- seam 3 -->
+  <article class="seam">
+    <div class="seam-hd">
+      <h3>kagent <span style="color:var(--faint);font-weight:400">vs</span> Rosso <span style="color:var(--faint);font-weight:400">(ex-Kagenti)</span></h3>
+      <span class="pill p-neutral">Two K8s agent platforms</span>
+    </div>
+    <div class="seam-body">
+      <p>Kagenti didn't simply get renamed. The org moved to <code>github.com/rossoctl</code> and the project repositioned from "middleware for deploying and orchestrating agents" to <strong>platform primitives for trustworthy AI agents</strong> — a data-plane intercept (RossoCortex) sitting between an agent and everything it touches. It is not a kagent competitor; architecturally it could wrap kagent-run agents, since both deploy plain Kubernetes Deployments speaking A2A.</p>
+      <p>The identity design is genuinely sophisticated: SPIRE issues workload SVIDs, an operator auto-registers each workload as a Keycloak OAuth client keyed by its SPIFFE ID, and AuthBridge performs token exchange so downstream services see both the human (<code>sub</code>) and the acting workload (<code>act.sub</code>). Agents can only ever reduce the user's permissions, never expand them. Cortex checks all four traffic directions per hop.</p>
+      <p>The problems are maturity and governance. It is IBM-owned rather than foundation-governed — 14 of 18 maintainers are IBM, with no CNCF sandbox application found — at 295 stars, pre-1.0, with most v0.7 capabilities marked alpha or beta, and its own docs still carrying the pre-rename framing. Keycloak coupling is structural: the docs say "IAM (e.g. Keycloak)" but every reconciler and code path is Keycloak-specific, so it's not a config swap.</p>
+    </div>
+    <dl class="ruling">
+      <dt>Owner</dt>
+      <dd class="owner">kagent for runtime — Rosso deferred, not rejected</dd>
+      <dt>Reason</dt>
+      <dd>They're layers, not alternatives, so this isn't a fork in the road. But the one job you'd adopt Rosso for today — delegated identity — agentgateway now does natively, without a second operator, a second CRD set and a SPIRE deployment. Revisit if you need cryptographic workload attestation on every agent-to-API hop, or if Rosso reaches 1.0 under foundation governance.</dd>
+      <dt>Critically</dt>
+      <dd>Rosso does <strong>not</strong> fix kagent's authorization gap. It secures the mesh; #1270 governs kagent's own admin surface. Deploy both and an authenticated user of any tenant can still see, modify and delete any other tenant's agents through kagent's UI.</dd>
+    </dl>
+  </article>
+
+  <!-- seam 4 -->
+  <article class="seam">
+    <div class="seam-hd">
+      <h3>Grafana LGTM <span style="color:var(--faint);font-weight:400">vs</span> Langfuse</h3>
+      <span class="pill p-neutral">Two trace stores, one already deployed</span>
+    </div>
+    <div class="seam-body">
+      <p>Langfuse gives you things Tempo genuinely cannot without real engineering: prompt version management, dataset creation and replay, LLM-as-judge scores attached to traces, per-trace cost rollups, annotation queues for human review. That's first-party functionality, not a dashboard away.</p>
+      <p>It also costs a second stateful stack — HA Postgres, a three-node ClickHouse cluster at 4 vCPU / 16 GB / 200 GB SSD per node, Redis, S3-compatible storage, plus the web and worker deployments. Roughly 8 vCPU / 16 GB baseline, by Langfuse's own sizing.</p>
+      <p>Against that, LGTM correlates agent traces with the infra metrics and logs already in the same query surface — a kagent trace and the Kubernetes event that triggered it live together. One caveat worth knowing before you plan dashboards: Grafana's GenAI and agent-observability dashboards are <strong>Grafana Cloud</strong> features. On self-hosted OSS Grafana the only option for rendering GenAI spans nicely is <code>agoda-com/llm-traces</code>, an Apache-2.0 plugin at roughly 21 stars — functional but small, and it renders whatever prompt content lands in your spans.</p>
+    </div>
+    <dl class="ruling">
+      <dt>Owner</dt>
+      <dd class="owner">LGTM — don't add Langfuse yet</dd>
+      <dt>Reason</dt>
+      <dd>You already operate LGTM. Ingesting agent traces into it is near-zero incremental ops cost, and you get correlation with infra telemetry that Langfuse structurally can't offer. "It'd be nice to see traces more clearly" is a plugin problem, not a new-platform problem.</dd>
+      <dt>Revisit when</dt>
+      <dd>One of three things becomes a real blocker: prompt version control with rollback across deployments; dataset-based regression testing tied to eval scores as a first-class UI rather than a CI gate; or non-engineering stakeholders needing a trace browser simpler than Grafana Explore. Any one justifies the ClickHouse footprint.</dd>
+    </dl>
+  </article>
+
+  <!-- seam 5 -->
+  <article class="seam">
+    <div class="seam-hd">
+      <h3>Databricks <span style="color:var(--faint);font-weight:400">vs</span> the whole composition</h3>
+      <span class="pill p-neutral">One proprietary plane replacing all of it</span>
+    </div>
+    <div class="seam-body">
+      <p>Databricks' pitch is precisely that it collapses every seam above into one governed plane: Unity AI Gateway does routing, budgets and guardrails; Unity Catalog governs tools and data with one permission model; MLflow 3 handles tracing and evaluation; Agent Bricks orchestrates. No seams to rule on, because one vendor owns all of them.</p>
+      <p>It clears both of your hard constraints, which is more than most managed platforms manage. Keycloak SSO is a documented first-class integration (SAML and OIDC both), and MLflow tracing is OTel-spec-compatible with confirmed export to Grafana Tempo over OTLP. Inference is at exact price parity with Anthropic direct — Claude Sonnet 5 at 28.571 DBU per million input tokens works out to $2.00/M at the confirmed $0.07/DBU US East rate, matching Anthropic's own rate.</p>
+      <p>What it costs is your cluster. Nothing runs outside the Databricks control plane — classic compute sits in your VPC but is still orchestrated by Databricks; serverless runs entirely in their account. There is no on-prem or bring-your-own-Kubernetes mode. Private Link lets Databricks reach <em>into</em> your network; the reverse doesn't exist.</p>
+    </div>
+    <dl class="ruling">
+      <dt>Owner</dt>
+      <dd class="owner">Not at this scale — but a fair candidate, not a strawman</dd>
+      <dt>Reason</dt>
+      <dd>The modelled delta is ~$650–900/mo against ~$155–200/mo incremental, and it's almost entirely platform-overhead SKUs — AI Search minimum unit, Lakebase, serverless floors — stacked on capacity you've already paid for. The inference line is at parity. Buying makes sense when engineering time is scarcer than money, not when the unit economics are argued.</dd>
+      <dt>Flips if</dt>
+      <dd>Managed evaluation becomes the bottleneck (MLflow 3's judges and Review App are the strongest thing in the comparison), a compliance attestation is required on a deadline, or agent workloads grow enough that platform SKUs amortize against saved engineering headcount.</dd>
+    </dl>
+  </article>
+</section>
+
+<!-- ============ DATABRICKS ============ -->
+<section id="databricks">
+  <div class="sec-head">
+    <h2>Databricks, evaluated as a real candidate</h2>
+    <p class="col" style="margin-bottom:0;color:var(--slate)">Assessed on adoption terms — pricing mechanics, portability, exit cost — rather than capability checklists.</p>
+  </div>
+
+  <h3 style="margin-bottom:.8rem">What it actually provides</h3>
+  <div class="scroller">
+    <table>
+      <thead><tr><th>Component</th><th>What it is (2026)</th><th>Read</th></tr></thead>
+      <tbody>
+        <tr><td class="k">Agent Bricks</td><td>Umbrella agent platform, expanded at DAIS June 2026. Any harness (LangGraph, CrewAI, Claude Code SDK), MCP data access, UC governance, Lakebase-backed memory.</td><td>Orchestration layer; no export format found</td></tr>
+        <tr><td class="k">Mosaic AI Agent Framework</td><td>The authoring layer underneath. <code>ResponsesAgent</code> is the production contract for Model Serving.</td><td>Portable code, non-portable wrapper</td></tr>
+        <tr><td class="k">MLflow 3 / Agent Evaluation</td><td>OTel-native tracing plus LLM judges, Review App for human labeling, production monitoring with the same scorers used in dev.</td><td><strong>The strongest differentiator.</strong> Tracing is OSS; judges and Review App are Managed-only</td></tr>
+        <tr><td class="k">Unity Catalog</td><td>UC Functions become agent tools; standard ACLs; metastore admins can allowlist AI Functions org-wide.</td><td>Apache-2.0 since 2024; table portability real, tool portability not</td></tr>
+        <tr><td class="k">Unity AI Gateway</td><td>GA 4 Aug 2026. Routing, budgets, PII and prompt-injection guardrails, payload logging, cost attribution.</td><td>Smart Routing and MCP payload logging still Beta; payloads &gt;10 MiB unlogged</td></tr>
+        <tr><td class="k">Databricks AI Search</td><td>Renamed from Vector Search June 2026. Vector, BM25, hybrid, reranking.</td><td>Priced per unit-hour — a real cost floor</td></tr>
+        <tr><td class="k">MCP support</td><td>Managed MCP servers (UC, AI Search, Genie), external servers proxied with managed auth, custom servers as Apps — one client library across all three.</td><td>Closer to your agentgateway model than competitors get</td></tr>
+        <tr><td class="k">Multi-agent / A2A</td><td>Supervisor pattern over Genie and function-calling agents. A2A is deployable via Databricks Apps, not native to Model Serving.</td><td>A2A is hosted-by-you-on-their-platform</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3 style="margin:34px 0 .8rem">Worked cost model</h3>
+  <p class="col">Five agents, 2,000 invocations/month, 15k input and 2k output tokens each on Claude Sonnet 5, one 1M-chunk search index, 200 eval examples weekly. Every assumption is labelled; two lines are genuinely unverified and marked as such rather than guessed into precision.</p>
+  <div class="scroller">
+    <table>
+      <thead><tr><th>Line</th><th>Basis</th><th class="num">Databricks</th><th class="num">Self-hosted</th></tr></thead>
+      <tbody>
+        <tr><td class="k">Inference</td><td>30M in + 4M out, Sonnet 5. DBX: 1,428.6 DBU × $0.07. Self: Anthropic list $3/$15 per M</td><td class="num">~$100</td><td class="num">$150</td></tr>
+        <tr><td class="k">Vector / search</td><td>DBX: 1 AI Search Standard unit, 4.00 DBU/hr × 720 hr. Self: pgvector on existing Postgres</td><td class="num">~$202</td><td class="num">$0–50</td></tr>
+        <tr><td class="k">Eval judges</td><td>~867 examples/mo. DBX judge rate not published — illustrative</td><td class="num">~$5–50</td><td class="num">~$4</td></tr>
+        <tr><td class="k">Platform overhead</td><td>DBX: Lakebase, serverless floors, UC Function compute. Self: gateway + runtime, already deployed</td><td class="num">~$200–400</td><td class="num">$0</td></tr>
+        <tr style="border-top:2px solid var(--hair-strong)"><td class="k">Total monthly</td><td>Marginal cost; existing K8s capacity treated as sunk</td><td class="num" style="font-weight:600">~$650–900</td><td class="num" style="font-weight:600">~$155–200</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="tnote">Two lines are estimates, not quotes: the Agent Evaluation judge rate is described only as "token-based, 95% lower than before" with no published rate card, and Lakebase has no fetchable per-unit pricing. The $0.07/DBU US East rate is confirmed from a worked example on Databricks' own AI Search pricing page; AP Sydney was $0.088 in the same example, so region matters. Committed-use contracts reportedly discount 15–25%, per third-party FinOps trackers rather than a Databricks source.</p>
+
+  <div class="callout good">
+    <p><strong>The fair point in Databricks' favour.</strong> This comparison excludes engineering time to build and maintain the self-hosted equivalent of tracing, judge pipelines, a human review UI and governance. That's real, uncounted cost on the self-hosted side — and it's Databricks' actual value proposition. The per-token math is not the argument; nobody at Databricks thinks it is.</p>
+  </div>
+
+  <h3 style="margin:34px 0 .8rem">Exit cost</h3>
+  <div class="grid2">
+    <div class="panel">
+      <h4 style="color:var(--adopt)">Migrates out</h4>
+      <ul class="tight">
+        <li><strong>Unity Catalog tables</strong> — genuinely Apache-2.0 under LF AI &amp; Data since June 2024; Iceberg REST read GA, write in preview</li>
+        <li><strong>Delta tables</strong> — UniForm supports Iceberg/Hudi client reads</li>
+        <li><strong>MLflow tracing data model</strong> — OSS core, exportable</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <h4 style="color:var(--blocked)">Gets rewritten</h4>
+      <ul class="tight">
+        <li><strong>UC Functions as tools</strong> — bound to serverless generic compute</li>
+        <li><strong>Agent Bricks configs</strong> — no export format exists</li>
+        <li><strong>ResponsesAgent wrappers</strong> — docs show code changes are needed even to move <em>within</em> Databricks, from Model Serving to Apps</li>
+        <li><strong>Review-App eval workflows</strong> — Managed-only</li>
+      </ul>
+    </div>
+  </div>
+  <p class="col">A two-year exit means a full agent-layer rewrite, comparable in effort to standing up the self-hosted stack in the first place. Data moves; orchestration doesn't.</p>
+  <p class="col">On the strand question: <strong>Keycloak and LGTM survive intact</strong> — Keycloak stays your IdP (modulo no SCIM support, so provisioning needs another mechanism), and LGTM <em>receives</em> Databricks traces rather than being replaced. Kubernetes, Cilium and ArgoCD keep serving everything else. The real strand is LiteLLM and agentgateway for Databricks-native traffic, where Unity AI Gateway takes over.</p>
+</section>
+
+<!-- ============ ENTERPRISE MATRIX ============ -->
+<section id="enterprise">
+  <div class="sec-head">
+    <h2>The enterprise field</h2>
+    <p class="col" style="margin-bottom:0;color:var(--slate)">Scored on one dimension set so the columns are actually comparable. Your two hard constraints eliminate more of the field than the feature lists suggest.</p>
+  </div>
+
+  <h3 style="margin-bottom:.8rem">Your two hard constraints</h3>
+  <div class="scroller">
+    <table>
+      <thead><tr><th>Platform</th><th>Federates with your Keycloak?</th><th>Exports traces to your LGTM?</th></tr></thead>
+      <tbody>
+        <tr>
+          <td class="k">Bedrock AgentCore</td>
+          <td><span class="pill p-adopt">Yes</span> Documented first-party support for a private, VPC-hosted Keycloak as the JWT-issuing IdP — inbound auth <em>and</em> outbound tool credentials</td>
+          <td><span class="pill p-adopt">Yes</span> OTel-native, with a Grafana Labs walkthrough to self-hosted Tempo</td>
+        </tr>
+        <tr>
+          <td class="k">Databricks</td>
+          <td><span class="pill p-adopt">Yes</span> Official Keycloak SSO doc, SAML and OIDC. No SCIM — provisioning needs another path</td>
+          <td><span class="pill p-adopt">Yes</span> MLflow tracing is OTel-spec; confirmed OTLP to Tempo</td>
+        </tr>
+        <tr>
+          <td class="k">Azure AI Foundry</td>
+          <td><span class="pill p-blocked">No</span> Entra Agent ID <em>is</em> the agent identity backbone; Entra's external-IdP federation is SAML/WS-Fed only. Keycloak can supply guest users, never own agent identity</td>
+          <td><span class="pill p-adopt">Yes</span> Explicitly names Grafana Tempo, Jaeger, Honeycomb</td>
+        </tr>
+        <tr>
+          <td class="k">Vertex Agent Engine</td>
+          <td><span class="pill p-caution">Partial</span> Workforce Identity Federation accepts Keycloak for <em>human</em> console access; agent workload identity stays Google-SA-based</td>
+          <td><span class="pill p-caution">Unverified</span> No documented self-hosted-Tempo path found, unlike AWS and Azure</td>
+        </tr>
+        <tr>
+          <td class="k">LangGraph Platform</td>
+          <td><span class="pill p-caution">Likely</span> Enterprise tier states SAML/OIDC generically; no Keycloak-specific docs. Self-Hosted Lite has no SSO at all</td>
+          <td><span class="pill p-adopt">Yes</span> Best fit — self-host without LangSmith and pipe OTel straight to Tempo; no vendor connector to trust</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="tnote">Bedrock AgentCore is the only hyperscaler that cleanly passes both. LangGraph self-hosted passes by virtue of being software you run yourself rather than by vendor-built integration — arguably the strongest fit for a team that already owns both systems.</p>
+
+  <h3 style="margin:34px 0 .8rem">Capability and commercial terms</h3>
+  <div class="scroller">
+    <table>
+      <thead>
+        <tr><th>Dimension</th><th>Bedrock AgentCore</th><th>Vertex Agent Engine</th><th>Azure AI Foundry</th><th>LangGraph Platform</th></tr>
+      </thead>
+      <tbody>
+        <tr><td class="k">Runtime</td><td>Session-isolated Firecracker microVMs; 14-day session persistence</td><td>Managed container runtime; Sessions + Memory Bank</td><td>Hosted runtime in Foundry project; server-side threads</td><td>Purpose-built durable graph executor — closest to real durable execution</td></tr>
+        <tr><td class="k">Frameworks</td><td>Agnostic — Strands, LangGraph, CrewAI, AutoGen, ADK, raw code</td><td>ADK, LangChain, LangGraph deeply; AG2, LlamaIndex via SDK</td><td>Foundry-native, Semantic Kernel; others via A2A/MCP</td><td>LangGraph only, by design</td></tr>
+        <tr><td class="k">MCP</td><td>Gateway turns APIs and Lambdas into MCP tools</td><td>ADK and Agent Engine as MCP clients</td><td>Remote and custom MCP via project-level Toolbox endpoint</td><td>Framework-level adapter, no managed gateway</td></tr>
+        <tr><td class="k">A2A</td><td>Runtime supports it; broader support "coming soon"</td><td><strong>Native and first-class</strong> — the strongest of the three clouds</td><td>Preview</td><td>Not first-party; wrap by hand</td></tr>
+        <tr><td class="k">Evaluation</td><td>Built-in and custom judges, batch discount</td><td>Vertex eval framework; trajectory eval less turnkey</td><td><strong>Best CI story</strong> — named evaluators with significance testing in GitHub Actions</td><td>LangSmith — capable, but a second subscription</td></tr>
+        <tr><td class="k">Human-in-loop</td><td>App-level patterns, no distinct primitive</td><td>Framework-level only</td><td>Narrated but primitive undocumented</td><td><strong>Best</strong> — <code>interrupt()</code> plus a real approve/edit/reject UI</td></tr>
+        <tr><td class="k">Deployment</td><td>AWS-hosted only</td><td>Google-hosted only</td><td>Azure-hosted; BYO-VNet available</td><td><strong>SaaS, hybrid BYOC, or fully self-hosted</strong> — the only air-gap-capable option</td></tr>
+        <tr><td class="k">Pricing</td><td>13 metered dimensions — vCPU-hr, GB-hr, per-1K events, retrievals, tool invocations. Model tokens separate</td><td>$0.0864/vCPU-hr + $0.0090/GB-hr; Memory $0.25/1K events (billing began Feb 2026)</td><td><strong>No platform fee</strong> for orchestration — tokens and premium connectors only</td><td>Free self-hosted Lite (capped); Plus $39/user/mo + $0.001/node execution</td></tr>
+        <tr><td class="k">Compliance</td><td>HIPAA-eligible, FedRAMP Class C, SOC2, broad ISO</td><td>SOC2, ISO 27001, HIPAA via BAA</td><td>HIPAA, SOC2, FedRAMP (platform-level)</td><td>SOC2 claimed, no linked report</td></tr>
+        <tr><td class="k">SLA</td><td>Inherits Bedrock 99.9% with tiered credits</td><td><span class="pill p-caution">Unverified</span> none product-specific found</td><td>99.9% documented for Azure OpenAI, not Foundry Agent Service specifically</td><td><span class="pill p-caution">Unverified</span> vendor-stated, no number</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="tnote">Azure charging no platform fee for orchestration is the most differentiated commercial position among the clouds — but it comes bundled with the deepest identity lock-in, since there is no credible path to run Foundry agent identity on a non-Entra IdP. Note also that Google renamed this product line twice in twelve months (Agentspace → Gemini Enterprise → Gemini Enterprise Agent Platform), which is worth treating as a concrete roadmap risk rather than a rhetorical one.</p>
+</section>
+
+<!-- ============ BUILD BILL ============ -->
+<section id="gaps">
+  <div class="sec-head">
+    <h2>The build bill</h2>
+    <p class="col" style="margin-bottom:0;color:var(--slate)">Comparing kagent and agentgateway to Databricks on features alone flatters the open-source side, because enterprise platforms bundle capabilities a composition has to assemble. This is what "build" actually costs. No open-source project bundles memory, durable execution, evaluation, guardrails and sandboxing the way AgentCore or Vertex do — each is a separate service you operate.</p>
+  </div>
+
+  <div class="scroller">
+    <table>
+      <thead><tr><th>Gap</th><th>Best open-source fill</th><th>Effort</th><th>Call</th></tr></thead>
+      <tbody>
+        <tr><td class="k">Memory</td><td>kagent's own Memory CRD on existing pgvector; Mem0 / Letta / Graphiti if it falls short</td><td>Low</td><td><span class="pill p-adopt">Do now</span> cheapest gap on the list</td></tr>
+        <tr><td class="k">Durable execution</td><td>Temporal (MIT, confirmed). LangGraph's Postgres checkpointer is <em>not</em> a substitute — no failure detection, no crash recovery</td><td>High</td><td><span class="pill p-neutral">Defer</span> biggest lift here; wait for a real hours-long workflow</td></tr>
+        <tr><td class="k">Vector / RAG</td><td>pgvector now; Qdrant at scale</td><td>Low</td><td><span class="pill p-adopt">Fine as-is</span> set a trigger at ~10–50M vectors</td></tr>
+        <tr><td class="k">Evaluation</td><td>DeepEval (CI gating) + Promptfoo (PR regression, red-team) + sampled production traces</td><td>Medium</td><td><span class="pill p-adopt">Highest value</span> closest OSS gets to parity</td></tr>
+        <tr><td class="k">Human-in-loop</td><td>LangGraph <code>interrupt()</code> + Slack Block Kit — Slack gives you real approver identity</td><td>Medium</td><td><span class="pill p-caution">Do now</span> don't rely on kagent's gate alone</td></tr>
+        <tr><td class="k">Guardrails</td><td>Presidio (PII), LLM Guard, NeMo Guardrails, plus agentgateway and LiteLLM prompt-guard</td><td>Medium</td><td><span class="pill p-caution">Do, scoped</span> defence-in-depth only — see below</td></tr>
+        <tr><td class="k">Sandboxing</td><td>E2B or Microsandbox (Apache-2.0, Firecracker). K8s Agent Sandbox is the native long-term bet but not production-ready</td><td>High</td><td><span class="pill p-neutral">Defer</span> until agents run generated code</td></tr>
+        <tr><td class="k">Registry</td><td>kagent CRDs already serve as one; MCP Registry is still preview-grade</td><td>Low</td><td><span class="pill p-neutral">Defer</span> no mature OSS catalog exists</td></tr>
+        <tr><td class="k">Cost attribution</td><td>LiteLLM tags and budget hierarchy for LLM spend; a Kubecost-class tool for compute</td><td>Low / Medium</td><td><span class="pill p-adopt">Half done</span> LLM spend already solved</td></tr>
+        <tr><td class="k">Multi-tenancy</td><td>Namespaces + Cilium NetworkPolicy + Keycloak Organizations + LiteLLM budgets</td><td>High</td><td><span class="pill p-blocked">Blocked</span> kagent's #1270 caps it regardless</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout bad">
+    <p><strong>Prompt injection is structurally unsolved, and the guardrail numbers are ugly.</strong> OpenAI, Anthropic and Google DeepMind all say so publicly — a model processes system prompt, user input and retrieved content as one undifferentiated token stream, so there is no privilege boundary to enforce. Published attack-success rates against the exact tools listed above are severe: roughly 72.5% against NeMo Guard Detect for jailbreak prompts, near 100% for emoji and unicode smuggling, over 50% for multi-turn cipher attacks. Treat every guardrail here as a logging and friction layer, never a security boundary. The load-bearing mitigations are architectural — least-privilege tool scopes, sandboxed execution, and human approval on consequential writes.</p>
+  </div>
+
+  <div class="callout">
+    <p><strong>A live example of open-source churn.</strong> Zep discontinued its self-hostable Community Edition in June 2026 — the repo stays Apache-2.0 but receives no further updates. If you want temporal-graph memory, go to raw Graphiti against your own Neo4j or FalkorDB, not Zep. This is the ambient risk of composing ten projects instead of buying one.</p>
+  </div>
+</section>
+
+<!-- ============ ROADMAP ============ -->
+<section id="roadmap">
+  <div class="sec-head">
+    <h2>Sequence</h2>
+    <p class="col" style="margin-bottom:0;color:var(--slate)">Extending the existing phase numbering rather than inventing new labels. The kagent adoption gates carry forward unchanged.</p>
+  </div>
+
+  <ol class="road" start="0" style="counter-reset:ph -1">
+    <li class="now">
+      <h4>Gateway seam first <span class="pill p-adopt" style="margin-left:6px">Now</span></h4>
+      <p>Put agentgateway in front of LiteLLM. Wire Keycloak JWT validation and the RFC 8693 exchange there — this is what unblocks per-caller identity without paying for LiteLLM Enterprise. Point every agent's <code>ModelConfig</code> at LiteLLM as it already is. Add FQDN egress rules in Cilium for the new pod, exactly as LiteLLM already has.</p>
+    </li>
+    <li>
+      <h4>Observability before agents, not after</h4>
+      <p>Alloy OTLP receiver for kagent, agentgateway and LiteLLM traces; scrape both Prometheus endpoints. Drop LiteLLM's high-cardinality labels (<code>hashed_api_key</code>, <code>end_user</code>, <code>client_ip</code>, <code>user_agent</code>) at relabel time — their own docs flag these. Add the collector-side transform that strips GenAI content attributes, and check who can read Tempo. Full sampling is affordable at your volume; skip tail sampling.</p>
+    </li>
+    <li>
+      <h4>kagent, scoped to one operator</h4>
+      <p>Pin v0.9.12 — v0.10.0 is still at rc3. Read-only agents only, port-forward perimeter, per-agent ServiceAccounts with zero write verbs, L7 Cilium policy restricting agent→controller to A2A paths. Note that <code>ToolServer</code> was removed in v0.6; the current CRD is the kmcp subchart's <code>MCPServer</code>. Agent-level metrics don't exist — traces are your only signal.</p>
+    </li>
+    <li>
+      <h4>Evaluation as a gate</h4>
+      <p>DeepEval in CI against replay fixtures; Promptfoo for prompt-change regression and red-teaming at PR time. This is the highest-value gap and the one where open source is genuinely competitive. Eval scores don't export to Prometheus out of the box — that's a small script, not a product.</p>
+    </li>
+    <li>
+      <h4>Write actions behind approval</h4>
+      <p>LangGraph <code>interrupt()</code> with Slack Block Kit, so approver identity is a real Slack user. kagent's <code>requireApproval</code> pauses execution and shows the tool call, but its docs never address who is permitted to approve — with <code>NoopAuthorizer</code>, anyone reaching the UI can. Treat it as UX, not control.</p>
+    </li>
+  </ol>
+
+  <h3 style="margin:34px 0 .8rem">Gates that stay closed</h3>
+  <div class="scroller">
+    <table>
+      <thead><tr><th>Gate</th><th>Condition</th><th>Status</th></tr></thead>
+      <tbody>
+        <tr><td class="k">G0 — current</td><td>Port-forward only, all agents read-only, L7 Cilium policy</td><td><span class="pill p-adopt">Proceed</span></td></tr>
+        <tr><td class="k">G1 — second operator</td><td>G0 + OIDC via oauth2-proxy + both operators would hold cluster-admin anyway</td><td><span class="pill p-caution">Allowed, not isolated</span></td></tr>
+        <tr><td class="k">G2 — multi-team</td><td>#1270 + namespace filtering + A2A authz + audit logging</td><td><span class="pill p-blocked">Blocked, no ETA</span></td></tr>
+        <tr><td class="k">G3 — write-capable agents</td><td>Separate, stricter gate</td><td><span class="pill p-blocked">Blocked</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="tnote">The #1270 discussion as of 6 August 2026 shows the proposed Casbin design doesn't even cover session-level access control, only agent-level. G2 is further away than a single merged PR.</p>
+</section>
+
+<!-- ============ CAVEATS ============ -->
+<section id="caveats">
+  <div class="sec-head">
+    <h2>What this report is unsure about</h2>
+    <p class="col" style="margin-bottom:0;color:var(--slate)">Every research stream was asked to label what it could not verify rather than assert it. These are the load-bearing uncertainties.</p>
+  </div>
+
+  <details>
+    <summary>Pricing figures that are estimates, not quotes</summary>
+    <div class="dbody"><p>Databricks' Agent Evaluation judge rate has no published rate card — only "token-based, 95% lower than before." Lakebase has no fetchable per-unit pricing. Committed-use discount bands come from third-party FinOps trackers, not Databricks. The $0.07/DBU rate is confirmed but region-varying. Whether Databricks retunes its Sonnet 5 DBU multiplier when Anthropic's intro pricing lapses on 31 August 2026 is unknown, and would change the parity finding in either direction.</p></div>
+  </details>
+
+  <details>
+    <summary>Keycloak against kagent specifically</summary>
+    <div class="dbody"><p>kagent's oauth2-proxy integration documents Cognito, Okta and Dex. Keycloak is architecturally identical and should work, but no first-party doc or community report confirms it. agentgateway, by contrast, has a dedicated Keycloak setup guide — the maturity gap between the two on this point is real.</p></div>
+  </details>
+
+  <details>
+    <summary>Whether GenAI telemetry will hold its shape</summary>
+    <div class="dbody"><p>No <code>gen_ai.*</code> convention is Stable. In June 2026 they were split out of the core semantic-conventions repo into a dedicated one, which had no tagged release as of mid-July. Pin instrumentation versions, expect attribute renames, and don't build long-lived dashboards on attribute names without a migration plan. The exact attribute name LiteLLM uses for chat content in OTel v2 mode needs confirming against a live trace before you write the redaction transform.</p></div>
+  </details>
+
+  <details>
+    <summary>Cilium and agentgateway together</summary>
+    <div class="dbody"><p>Gateway API multi-controller coexistence is not a problem — Cilium only reconciles GatewayClasses naming its own controller, and agentgateway registers its own. But no primary source addresses the two running together; that conclusion is inferred from how each project's model works independently. The real integration work is FQDN egress rules under default-deny, same as LiteLLM already needed.</p></div>
+  </details>
+
+  <details>
+    <summary>Rosso wrapping kagent</summary>
+    <div class="dbody"><p>Architecturally plausible — both deploy plain Kubernetes Deployments speaking A2A, which is exactly what Rosso's operator watches. But no published integration or demo exists. Rosso's own sandboxing technology is also undocumented despite being listed as a maintainer responsibility area, and whether it emits Prometheus metrics or only Kiali and Phoenix traces is unconfirmed.</p></div>
+  </details>
+
+  <details>
+    <summary>Guardrail bypass rates</summary>
+    <div class="dbody"><p>The attack-success-rate figures cited above came from third-party summaries of research rather than the primary papers. The direction is not in doubt — vendors themselves acknowledge prompt injection is unsolved — but the specific percentages should be traced to their arXiv sources before being quoted in a decision anyone acts on.</p></div>
+  </details>
+</section>
+
+</div>
+
+<footer>
+  <div class="wrap">
+    <p style="margin:0">Synthesized from six parallel research streams — kagent and agentgateway, Rosso and identity, Databricks, enterprise platforms, observability, and capability gaps — conducted August 2026. Claims are grounded in project documentation, source repositories, release notes and published pricing; anything that could not be verified against a primary source is labelled rather than asserted. Version numbers and prices move fast in this space and should be re-checked before commitment.</p>
+  </div>
+</footer>
