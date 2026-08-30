@@ -3,6 +3,7 @@
 **Scope:** kagent (<https://kagent.dev>, <https://github.com/kagent-dev/kagent>) as the Kubernetes agent runtime for a bring-your-own-agent (BYOA) platform where internal teams package and deploy their own agents via kagent CRDs.
 **Date of evaluation:** 2026-08-29.
 **Versions examined:** latest stable **v0.9.12** (tagged 2026-07-20); pre-release **v0.10.0-rc4** (tagged 2026-08-28); source at `main` as of 2026-08-28 (`pushed_at` 2026-08-28T20:45:45Z). CRD API group `kagent.dev/v1alpha2` (with `v1alpha3` substrate types emerging in `main`).
+**Companion note:** [do-you-need-kagent.md](./do-you-need-kagent.md) — asks the prior question this report assumes away: *is kagent needed at all, or is a container plus agentgateway enough?* Read it first if the platform is mostly BYOA.
 **Method:** Primary sources only — repo source (`go/api/v1alpha2/*`, `go/core/*`, `helm/kagent/values.yaml`), release tags, CNCF listing, the project's own CNCF security self-assessment, and Solo.io's enterprise docs. Every load-bearing claim is version-pinned and tagged *verified from source* / *inferred* / *unverified vendor claim*.
 
 ---
