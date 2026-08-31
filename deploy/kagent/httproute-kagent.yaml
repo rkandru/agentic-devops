@@ -51,6 +51,14 @@ spec:
       # Strict: a request with no token, or an unverifiable one, is rejected
       # here rather than reaching kagent — where it would be admin@kagent.dev.
       mode: Strict
+      # Forward the token to kagent after validating it. Without this the
+      # gateway CONSUMES the bearer token, kagent (auth.mode: trusted-proxy)
+      # sees no Authorization header, and returns 401 — for requests the gateway
+      # had already authorized. The symptom is confusing because it looks
+      # identical to a gateway rejection; the tell is `endpoint=` in the proxy's
+      # access log, which is present only when the request was actually
+      # forwarded, and absent on a gateway denial.
+      preserveToken: true
       location:
         header:
           name: Authorization
