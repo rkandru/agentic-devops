@@ -1,0 +1,34 @@
+# Smoke-test route: Keycloak's OIDC discovery document, through the gateway.
+#
+# Purpose is not to expose Keycloak — it is the Wave 2 gate. It proves the whole
+# gateway path carries real traffic under Cilium default-deny: client -> proxy
+# (8080) -> HTTPRoute in ANOTHER namespace -> backend Service. If the xDS stream
+# from the control plane were being dropped by the network policy, the proxy
+# would still be Ready and this route would 404 or hang — which is exactly the
+# silent failure the research warned about.
+#
+# It also rehearses the tenancy pattern: the Gateway is owned by the platform in
+# agentgateway-system, while this route lives in the team's own namespace and
+# attaches to it via parentRefs. No ReferenceGrant is needed because the backend
+# is in the same namespace as the route; cross-namespace BACKENDS are the thing
+# that requires one.
+#
+# `/realms/platform/.well-known/*` only — deliberately not the admin console.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: keycloak-discovery
+  namespace: keycloak
+spec:
+  parentRefs:
+    - name: platform
+      namespace: agentgateway-system
+      sectionName: http
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /realms/platform/.well-known
+      backendRefs:
+        - name: keycloak-keycloakx-http
+          port: 80

@@ -13,6 +13,7 @@ namespace: keycloak
 resources:
   - config-cli-job.yaml
   - netpol-keycloak.yaml
+  - httproute-keycloak.yaml
 configMapGenerator:
   - name: keycloak-realm
     files:

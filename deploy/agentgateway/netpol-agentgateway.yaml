@@ -1,0 +1,109 @@
+# Default-deny for agentgateway-system.
+#
+# THIS FILE IS THE EXPERIMENT. The research ranked "Cilium coexistence with
+# agentgateway" as the top unknown — "zero documented evidence either way" — and
+# the specific worry was xDS: the control plane streams config to each proxy over
+# gRPC, and if default-deny silently drops that stream the proxy starts, reports
+# Ready, and routes nothing. That failure looks like a broken route, not a broken
+# policy, which is why it is worth isolating.
+#
+# Deliberately applied AFTER agentgateway was verified working without any
+# policy, so a failure here can only mean the policy — not the install.
+#
+# Ports, verified from the rendered chart rather than guessed:
+#   9978  xDS gRPC (control plane -> proxy config stream)
+#   9093  health
+#   9092  metrics
+---
+# Control plane. Watches Gateway API resources, so it needs the K8s API; serves
+# xDS to proxies.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: agentgateway-controller
+  namespace: agentgateway-system
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: agentgateway
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            gateway.networking.k8s.io/gateway-class-name: agentgateway
+      toPorts:
+        - ports:
+            - {port: "9978", protocol: TCP}
+    # Prometheus scraping + port-forwarded debugging from the host.
+    - fromEntities: [host, remote-node]
+      toPorts:
+        - ports:
+            - {port: "9092", protocol: TCP}
+            - {port: "9093", protocol: TCP}
+  egress:
+    - toEntities: [kube-apiserver]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+          rules:
+            dns: [{matchPattern: "*"}]
+---
+# The data-plane proxy. Terminates client traffic on 8080 and forwards to
+# backends; also fetches JWKS from Keycloak to validate tokens.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: agentgateway-proxy
+  namespace: agentgateway-system
+spec:
+  endpointSelector:
+    matchLabels:
+      gateway.networking.k8s.io/gateway-class-name: agentgateway
+  ingress:
+    - fromEntities: [host, remote-node]
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kagent
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: agentic
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+  egress:
+    # xDS config stream from the control plane. If this rule is wrong, the proxy
+    # still becomes Ready and silently serves stale or empty config.
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: agentgateway
+      toPorts:
+        - ports: [{port: "9978", protocol: TCP}]
+    # Keycloak: JWKS fetch for JWT validation, and the token-exchange endpoint.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: keycloak
+            app.kubernetes.io/name: keycloakx
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+    # Backends it routes to: kagent's management API and A2A, and mcp-grafana.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kagent
+      toPorts:
+        - ports: [{port: "8083", protocol: TCP}, {port: "8080", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: agentic
+            app.kubernetes.io/name: grafana-mcp
+      toPorts:
+        - ports: [{port: "8000", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+          rules:
+            dns: [{matchPattern: "*"}]
