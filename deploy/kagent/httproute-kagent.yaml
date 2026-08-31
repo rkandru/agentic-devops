@@ -1,0 +1,86 @@
+# THE authorization layer for kagent. This file is the practical answer to the
+# most consequential finding in the research (platform-readiness.md §7,
+# kagent-runtime.md §5.1 C1).
+#
+# The problem it solves: kagent's OSS `NoopAuthorizer.Check()` returns nil
+# unconditionally, in EVERY auth mode. Turning on SSO does not help — an
+# authenticated `kagent-reader` can still DELETE a production agent. kagent has
+# no way to express "this user may read but not write".
+#
+# The enabling fact: agentgateway's CEL authorization is NOT MCP-only. It applies
+# to plain HTTP routes, matching on request.method, request.path and jwt.* claims.
+# So the authorization kagent cannot perform is performed in front of it, by a
+# hardened Rust proxy, against Keycloak claims.
+#
+# WHAT THIS DOES NOT COVER, and why the Wave 5 controls still exist:
+#   - `kubectl apply` on an Agent CRD never touches this gateway  -> Kyverno
+#   - an agent pod calling the controller directly on :8083 is east-west
+#     traffic a north-south gateway never sees                    -> L7 CiliumNetworkPolicy
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: kagent-api
+  namespace: kagent
+spec:
+  parentRefs:
+    - name: platform
+      namespace: agentgateway-system
+      sectionName: http
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /api/
+      backendRefs:
+        - name: kagent-controller
+          port: 8083
+---
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayPolicy
+metadata:
+  name: kagent-api-authz
+  namespace: kagent
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: kagent-api
+  traffic:
+    jwtAuthentication:
+      # Strict: a request with no token, or an unverifiable one, is rejected
+      # here rather than reaching kagent — where it would be admin@kagent.dev.
+      mode: Strict
+      location:
+        header:
+          name: Authorization
+          prefix: "Bearer "
+      providers:
+        - # `issuer` must equal the `iss` claim Keycloak actually mints. That is
+          # localhost:8081 because the lab has no ingress and browser login must
+          # work (see PLATFORM-BUILD-NOTES step 9).
+          issuer: http://localhost:8081/realms/platform
+          audiences: [agentgateway]
+          jwks:
+            remote:
+              # ...and the JWKS URL must be the IN-CLUSTER address, because the
+              # proxy cannot reach `localhost:8081`. This split is only
+              # expressible because agentgateway takes issuer and jwks as
+              # independent fields. Do NOT let this be discovered from the
+              # issuer's well-known document — that advertises localhost:8081
+              # and would fail (step 22).
+              url: http://keycloak-keycloakx-http.keycloak.svc.cluster.local/realms/platform/protocol/openid-connect/certs
+              cacheDuration: 5m
+    authorization:
+      # Allow-list semantics: a request must match one of these expressions.
+      # Anything else is denied, including any future kagent API path — which is
+      # the correct default for a management surface that authorizes nothing
+      # itself.
+      action: Allow
+      policy:
+        matchExpressions:
+          # Admins: full CRUD.
+          - 'jwt.groups.exists(g, g == "kagent-admin")'
+          # Everyone else authenticated: read-only. This is the line kagent
+          # itself cannot draw.
+          - 'request.method == "GET" && jwt.groups.exists(g, g == "kagent-reader")'

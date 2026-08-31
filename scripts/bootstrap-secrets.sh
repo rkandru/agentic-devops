@@ -127,6 +127,21 @@ else
   echo "WARNING: $GRAFANA_TOKEN_FILE not found — grafana-mcp cannot reach Grafana."
 fi
 
+# Mirror the MCP caller token into the kagent namespace, pre-formatted as a
+# full Authorization header value. kagent's API blocks cross-namespace Secret
+# references (a real tenancy guardrail), so it must be copied rather than
+# referenced, and RemoteMCPServer.headersFrom injects the value verbatim — it
+# does not prepend "Bearer ".
+if has_secret kagent grafana-mcp-caller; then
+  echo "grafana-mcp-caller exists — leaving alone"
+elif has_secret agentic grafana-mcp-token; then
+  MCP_TOKEN=$(kubectl -n agentic get secret grafana-mcp-token \
+    -o jsonpath='{.data.MCP_SERVER_TOKEN}' | base64 -d)
+  kubectl -n kagent create secret generic grafana-mcp-caller \
+    --from-literal=AUTHORIZATION="Bearer ${MCP_TOKEN}" >/dev/null
+  echo "created grafana-mcp-caller (kagent)"
+fi
+
 # --- 6. Anthropic API key ---------------------------------------------------
 # Read from disk, never from an argument or env var that would land in shell
 # history or the process table.
