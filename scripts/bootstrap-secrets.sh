@@ -90,7 +90,21 @@ else
   echo "created keycloak-realm-secrets"
 fi
 
-# --- 4. Grafana service-account token for the MCP server --------------------
+# --- 4. kagent database URL ------------------------------------------------
+# kagent's chart takes the connection string either as a plain values string
+# (`database.postgres.url`) or as a file path (`urlFile`). The first would put
+# the password in git, so the URL is assembled here into a Secret and mounted.
+if has_secret kagent kagent-db-url; then
+  echo "kagent-db-url exists — leaving alone"
+else
+  KAGENT_DB_PASSWORD=$(kubectl -n kagent get secret platform-db-credentials \
+    -o jsonpath='{.data.KAGENT_DB_PASSWORD}' | base64 -d)
+  kubectl -n kagent create secret generic kagent-db-url \
+    --from-literal=url="postgresql://kagent:${KAGENT_DB_PASSWORD}@postgres.agentic.svc.cluster.local:5432/kagent?sslmode=disable" >/dev/null
+  echo "created kagent-db-url (kagent)"
+fi
+
+# --- 5. Grafana service-account token for the MCP server --------------------
 # Same token Holmes already uses for its prometheus toolset, in a secret of its
 # own rather than shared: mcp-grafana and Holmes have different lifecycles, and
 # a secret named `holmes-env` is the wrong place for another component to read.
@@ -113,7 +127,7 @@ else
   echo "WARNING: $GRAFANA_TOKEN_FILE not found — grafana-mcp cannot reach Grafana."
 fi
 
-# --- 5. Anthropic API key ---------------------------------------------------
+# --- 6. Anthropic API key ---------------------------------------------------
 # Read from disk, never from an argument or env var that would land in shell
 # history or the process table.
 if [ ! -f "$ANTHROPIC_KEY_FILE" ]; then
