@@ -461,3 +461,82 @@ Worth recording as a category, not just an incident: the manifest passed
 `kubectl apply --dry-run=client`, `helm template`, and `kubectl kustomize`
 cleanly. None of those execute anything. Shell embedded in a manifest is the
 part of a GitOps repo that static validation cannot reach.
+
+#### 15. A failing Sync hook wedged the Application (and blocked its own fix)
+
+The psql bug above produced a second, larger problem worth recording separately,
+because it is a property of the design rather than of that one typo.
+
+`postgres-bootstrap` is an ArgoCD **Sync hook**, so it gates the entire `agentic`
+Application: ArgoCD will not begin a sync at a newer revision while a hook from
+the previous sync is still outstanding. The sequence:
+
+1. Sync at `8bc2db4` starts; the hook Job crash-loops.
+2. The fix is pushed as `3d50135`. ArgoCD reports `sync=Synced revision=3d50135`
+   — but that only means *manifests match*. The **operation** was still
+   `phase=Running revision=8bc2db4`.
+3. So the Job that kept getting recreated was built from the **old** revision.
+   Confirmed by reading the live object rather than trusting the app status:
+
+```
+$ kubectl -n agentic get job postgres-bootstrap -o jsonpath='{…args[0]}' | grep ROLE
+    psql -v pw="$pw" -c "CREATE ROLE $name LOGIN PASSWORD :'pw'"   # the OLD command
+```
+
+**A self-inflicted mistake worth recording**: the first recovery attempt was a
+loop that deleted the Job every 10s to force a re-run. That made things strictly
+worse — each delete removed the Job just before ArgoCD could observe it reach a
+terminal `Failed` state, so the operation could never conclude and the deadlock
+was held open by the very thing meant to clear it. The lesson is general: when a
+controller is waiting to observe a terminal state, repeatedly destroying the
+thing it is watching prevents progress rather than causing it.
+
+Recovery, in the order that finally worked:
+
+1. Stop interfering (kill the delete loop).
+2. `kubectl -n argocd patch app agentic --type merge -p '{"status":{"operationState":{"phase":"Terminating"}}}'`
+   — moved it to `Terminating`, where it then **stuck with an empty
+   `finishedAt`**.
+3. Restart the application controller (`rollout restart
+   statefulset/argocd-application-controller`). Did not help — the stuck state
+   is persisted in the Application object, not in controller memory.
+4. Clear it outright: `--type merge -p '{"status":{"operationState":null}}'`.
+5. Trigger a fresh sync by writing `.operation` with the current revision.
+
+Then the hook ran green:
+
+```
+creating role keycloak / creating role kagent
+creating database keycloak / creating database kagent
+bootstrap complete
+keycloak
+kagent
+```
+
+**Mitigation applied** (`backoffLimit: 2`, `activeDeadlineSeconds: 180`): a
+broken hook now blocks the app for ~2 minutes instead of ~6+. It does not remove
+the class of problem — a Sync hook that cannot succeed will always gate the sync
+carrying its fix — but it bounds it. The real defence is that shell inside a
+manifest gets tested against a live dependency before it ships, because
+`--dry-run`, `helm template` and `kustomize build` all pass on code that cannot
+run.
+
+#### 16. Holmes `envRef:` fails closed at startup
+
+With the model repointed to Anthropic, the new Holmes pod crash-looped:
+
+```
+ValueError: ENV var replacement ANTHROPIC_API_KEY does not exist
+```
+
+Holmes resolves `envRef:` **eagerly at startup**, not lazily at first model call.
+So a missing key is a hard boot failure rather than a runtime error on first use.
+
+This is good behaviour — fail closed, loudly — and it is also why the Deployment
+rollout simply stalls with the 33-day-old pod still `Running` instead of causing
+an outage. Holmes stays frozen at its previous (also non-functional) config until
+the key exists.
+
+**This is now the single blocking item for the whole build.** Everything through
+Wave 1 is deployable and deployed without it; nothing that calls a model works
+until it is present.

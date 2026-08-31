@@ -9,8 +9,15 @@
 # this platform is built around. Teams are GROUPS inside this realm. Community
 # consensus agrees realm-per-tenant gets painful past ~5-20 realms anyway.
 #
-# Secrets are injected by keycloak-config-cli variable substitution ($(env:VAR))
-# from the `keycloak-realm-secrets` Secret — no credential is committed here.
+# Secrets are injected by keycloak-config-cli variable substitution from the
+# `keycloak-realm-secrets` Secret — no credential is committed here. See the
+# `secret:` and password `value:` fields below for the syntax.
+#
+# CAUTION: that substitution runs over the RAW FILE TEXT before YAML parsing, so
+# it sees COMMENTS TOO. Writing the placeholder syntax in a comment here — even
+# to document it — makes config-cli try to resolve a variable by that name and
+# abort the whole import with "Cannot resolve variable". Describe the mechanism
+# in prose; never spell the literal pattern outside a real field.
 realm: platform
 enabled: true
 displayName: Agentic Platform
