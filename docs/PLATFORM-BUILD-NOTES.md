@@ -1060,3 +1060,357 @@ open http://localhost:8001/          # log in as alice or bob
 Both port-forwards are required, on exactly those local ports — the issuer, the
 registered `redirect_uri`, and the login URL are all pinned to `localhost:8081`
 and `localhost:8001`.
+
+### 2026-09-01 — Wave 5: the A2A shim
+
+#### 34. Why the shim is a separate container, not a sidecar in Holmes
+
+`src/holmes-a2a/` — the only application code in this build.
+
+HolmesGPT does not speak A2A (step 1). kagent's BYO contract is verbatim *"serve
+the agent over the A2A protocol on port 8080"*. So Holmes cannot be a kagent BYO
+agent without translation.
+
+The shim calls the **existing** Holmes Service over the network rather than
+being packaged with it. Two reasons, and the second is the important one:
+
+1. The hardened Holmes Helm release stays untouched.
+2. From kagent's point of view this is then a **genuine third-party container** —
+   arbitrary code the platform did not write, holding `KAGENT_URL` and network
+   reach to the controller. That is exactly the case the platform's controls
+   need to survive, and packaging it inside a trusted component would quietly
+   weaken the test.
+
+#### 35. Evaluated and rejected: the a2a-sdk
+
+The obvious choice was `a2a-sdk` (the reference Python implementation).
+Rejected after inspecting it:
+
+```
+$ pip install a2a-sdk==1.1.2 && python -c "import a2a.server.apps"
+ModuleNotFoundError: No module named 'a2a.server.apps'
+```
+
+`a2a.server.apps` — where `A2AStarletteApplication` lives in every tutorial —
+does not exist in 1.1.2. The module layout moved between 1.0 and 1.1, and the
+package splits its server across optional extras (`fastapi`, `http-server`,
+`all`) that did not restore it either.
+
+This shim needs exactly three things, all of which the A2A spec pins precisely:
+an agent card, `message/send`, and `tasks/get`. Implementing them directly
+against the wire format removes a dependency that churns faster than the shim
+will. Final dependency set: `fastapi`, `uvicorn`, `httpx`.
+
+Contract confirmed from kagent's own BYO sample
+(`python/samples/langgraph/currency` @ v0.9.12): `ENV PORT=8080`, `EXPOSE 8080`,
+and a `/health` endpoint used by its Docker healthcheck.
+
+#### 36. Deliberate robustness choices in the shim
+
+Each of these is a guess about how the thing will break, written down:
+
+- **Holmes response field.** Holmes has moved the answer between keys across
+  versions, so the shim accepts `analysis` / `response` / `result` / `answer` /
+  `content` and falls back to the raw body. Pinning one key would break on a
+  Holmes upgrade with a confusing empty answer.
+- **Pre-0.3 message parts.** A2A 0.3 parts carry `kind: "text"`; older clients
+  omit it. The shim accepts both, since kagent's A2A version is not pinned
+  anywhere in its docs.
+- **Non-text parts are ignored, not rejected.** Holmes takes a prompt string.
+  Refusing an entire request because a client attached a file is worse than
+  answering the part that can be answered.
+- **`tasks/get` returns TaskNotFound (-32001).** Every investigation is answered
+  synchronously as a Message, so no Task is ever created. Inventing a completed
+  task would be a lie a client could act on.
+- **Non-root, no build toolchain** in the image; `python:3.12-slim`, UID 10001.
+
+#### 37. Local tests — all passing, before anything was deployed
+
+Run against a stub Holmes rather than the cluster, so the protocol handling is
+tested in isolation from Holmes, the network policies, and the model key:
+
+| test | expected | result |
+|---|---|---|
+| `GET /health` | 200 `{"status":"ok"}` | PASS |
+| `GET /.well-known/agent-card.json` | valid card, protocolVersion 0.3.0, skill `investigate` | PASS |
+| `message/send` with a text part | A2A Message result, `contextId` preserved | PASS |
+| Holmes receives `{"ask": ..., "stream": false}` | stub echoed both | PASS |
+| `message/send` with no text part | `-32602` Invalid params | PASS |
+| unknown method | `-32601` Method not found | PASS |
+| `tasks/get` | `-32001` Task not found | PASS |
+| malformed JSON body | `-32700` Parse error | PASS |
+| pre-0.3 part with no `kind` | answered normally | PASS |
+
+Testing the protocol against a stub first is what made the rest cheap: any
+failure after deployment is now a networking, policy or Holmes problem, never a
+protocol one.
+
+#### 38. BLOCKED — no route to get the image into the cluster
+
+Image builds cleanly:
+
+```
+docker build --platform linux/arm64 -t holmes-a2a-shim:0.1.0 .
+  -> holmes-a2a-shim:0.1.0   272MB
+```
+
+(`--platform linux/arm64` because the cluster is Talos-in-Docker on Apple
+Silicon; an amd64 image would be pulled and then fail to exec.)
+
+Getting it onto the nodes is the problem. Three routes evaluated:
+
+1. **`docker exec` + `ctr images import` into the node containers** — impossible.
+   Talos has no shell by design: `exec: "sh": executable file not found in $PATH`.
+   It is an API-driven OS, so there is nothing to exec into.
+2. **A local registry on the Docker network + `talosctl image pull`** — the
+   subcommand exists, but Talos's containerd would need registry configuration
+   to trust a plain-HTTP registry, which means a machine-config patch. Too
+   invasive for a lab convenience.
+3. **Push to `ghcr.io`** — the plan's approach, and **blocked on a token scope**:
+
+```
+$ gh auth status
+  Token scopes: 'gist', 'read:org', 'repo', 'workflow'      <-- no write:packages
+```
+
+Unblocking is one interactive command (it opens a browser, so it cannot be run
+non-interactively here):
+
+```sh
+gh auth refresh -h github.com -s write:packages
+```
+
+Decision recorded: push the package **private** and use an `imagePullSecret`,
+rather than making it public. The plan said public to avoid the pull secret, but
+a pull secret is a small amount of config and publishing a container image is an
+outward-facing act that does not need to happen for a lab to work.
+
+---
+
+# Reference: commands and scripts
+
+Everything in this build is either a GitOps manifest (applied by ArgoCD) or one
+of the scripts below. Nothing is configured by hand in a UI.
+
+## `scripts/bootstrap-secrets.sh`
+
+The one imperative step. Creates the credentials that must not live in git, then
+gets out of the way.
+
+```sh
+./scripts/bootstrap-secrets.sh
+```
+
+| what it creates | namespace | contents |
+|---|---|---|
+| `platform-db-credentials` | `agentic`, mirrored to `keycloak`, `kagent` | `KEYCLOAK_DB_PASSWORD`, `KAGENT_DB_PASSWORD` |
+| `keycloak-admin` | `keycloak` | bootstrap admin username/password |
+| `keycloak-realm-secrets` | `keycloak` | client secrets + alice/bob passwords, substituted into the realm at apply time |
+| `kagent-db-url` | `kagent` | full Postgres connection string, mounted as a file |
+| `grafana-mcp-token` | `agentic` | `GRAFANA_SA_TOKEN` (outbound to Grafana) + `MCP_SERVER_TOKEN` (inbound caller auth) |
+| `grafana-mcp-caller` | `kagent` | the same caller token pre-formatted as `Bearer …` |
+| `kagent-oauth2-proxy` | `kagent` | oauth2-proxy client id/secret/cookie secret |
+| `kagent-anthropic` | `kagent` | `ANTHROPIC_API_KEY` |
+| `holmes-env` (patched) | `agentic` | adds `ANTHROPIC_API_KEY` alongside the existing Grafana token |
+
+Three properties worth knowing before running it:
+
+- **Idempotent and non-destructive.** Every secret is created only if absent.
+  This matters more than it sounds: a script that regenerated the database
+  password each run would silently break a running Keycloak, because
+  `postgres-bootstrap` would `ALTER ROLE` underneath it.
+- **Rotation is therefore explicit** — delete the specific secret, re-run, then
+  re-sync so `postgres-bootstrap` and `keycloak-config-cli` pick the new value up.
+- **The Anthropic key is read from a file**, never an argument or environment
+  variable, so it cannot land in shell history or the process table.
+
+```sh
+printf '%s' 'sk-ant-...' > ~/.secrets/anthropic-api-key
+./scripts/bootstrap-secrets.sh          # picks it up; safe to re-run
+```
+
+## Cluster sizing (`talos/scripts/cluster-up.sh`)
+
+Node memory is a **hard Docker limit**, and Kubernetes cannot see it (step 17).
+To resize a running cluster without recreating it or losing state:
+
+```sh
+docker update --memory 4.5g --memory-swap 4.5g homelab-worker-1
+docker update --memory 2.5g --memory-swap 2.5g homelab-controlplane-1
+```
+
+`--memory-swap` must be set equal to `--memory`, otherwise the container keeps
+its old (smaller) swap ceiling and the change does not take full effect. The
+same values are mirrored in `cluster-up.sh`; a live `docker update` is invisible
+to that script, so skipping the mirror means the next `cluster-up.sh` silently
+reverts it.
+
+**Check real usage with `docker stats`, never `kubectl`:**
+
+```sh
+docker stats --no-stream --format "{{.Name}} {{.MemUsage}} {{.MemPerc}}"
+```
+
+## Verifying what is actually enforced
+
+```sh
+# Does a network policy actually SELECT anything? A policy that matches no pod
+# is not a strict policy — it is no policy at all.
+kubectl get pods -n <ns> --show-labels
+kubectl get cep  -n <ns>          # CiliumEndpoint: per-endpoint enforcement state
+
+# Validate manifests against REAL CRD schemas, not just YAML shape.
+kubectl apply --dry-run=server -f <file>     # checks against installed CRDs
+kubectl apply --dry-run=client -f <file>     # does NOT — shape only
+
+# Render a Helm chart before trusting a values key exists. Helm does not error
+# on unrecognised values, so a mis-nested key is silently ignored.
+helm template <rel> <chart> --repo <url> --version <v> -f values.yaml
+```
+
+## Reaching the platform (no ingress in the lab)
+
+```sh
+kubectl -n keycloak            port-forward svc/keycloak-keycloakx-http 8081:80
+kubectl -n agentgateway-system port-forward svc/platform               18080:8080
+kubectl -n kagent              port-forward svc/kagent-oauth2-proxy     8001:4180
+kubectl -n kagent              port-forward svc/kagent-controller       18083:8083
+kubectl -n agentic             port-forward svc/grafana-mcp             8000:8000
+```
+
+**The local ports are not arbitrary.** Keycloak's issuer, the registered
+`redirect_uri`, and oauth2-proxy's `login-url` are all pinned to
+`localhost:8081` and `localhost:8001`. Using different ports breaks the login
+flow with an issuer or redirect-URI mismatch.
+
+## Minting a test token
+
+```sh
+curl -s -X POST http://127.0.0.1:8081/realms/platform/protocol/openid-connect/token \
+  -d client_id=platform-cli -d username=bob -d password="$BOB_PW" \
+  -d grant_type=password | python3 -c 'import json,sys;print(json.load(sys.stdin)["access_token"])'
+```
+
+`platform-cli` is a public client that exists **only** for verification. `alice`
+is in `kagent-admin`, `bob` in `kagent-reader` — bob exists specifically to prove
+the negative, since a test that only uses an admin cannot distinguish
+"authorization worked" from "everything is permitted".
+
+## Reading the gateway's access log
+
+The single most useful debugging field in this build:
+
+```sh
+kubectl -n agentgateway-system logs -l gateway.networking.k8s.io/gateway-name=platform | grep api/agents
+```
+
+- `reason=JwtAuth` / `reason=Authorization` — **the gateway** rejected it.
+- `endpoint=10.244.0.91:8083` present — the request was **forwarded**; any error
+  came from the backend. Without this field a gateway 401 and a backend 401 are
+  indistinguishable from the client side.
+
+JWKS failures do **not** appear here. agentgateway fetches JWKS in the *control
+plane*, so look there instead:
+
+```sh
+kubectl -n agentgateway-system logs deploy/agentgateway | grep jwks
+```
+
+---
+
+# Summary: what was evaluated, and what was decided
+
+| area | options considered | decision | why |
+|---|---|---|---|
+| Model access | LiteLLM proxy (deployed) vs direct Anthropic | **Direct** (user decision) | Removes the CVSS-9.9 upgrade blocker and a 21-minor Prisma migration from scope. **Cost:** no budgets, no spend ledger — provider-side workspace cap is now the only ceiling |
+| Keycloak install | official Operator vs codecentric `keycloakx` vs Bitnami | **keycloakx 7.3.0** | Operator adds CRD-health and sync-wave races under ArgoCD (`keycloak#24526`) for no gain here; realm content needs config-cli either way. Bitnami's free catalog ended 2025-08-28 |
+| Realm layout | realm-per-team vs single realm + groups | **Single realm** | Forced, not preferred: Standard Token Exchange is same-realm only, so realm-per-team would break the gateway exchange flow the platform is built around |
+| Realm management | Operator `KeycloakRealmImport` vs keycloak-config-cli | **config-cli** | The CR is create-only and ignores day-2 edits; config-cli genuinely reconciles, including deletions |
+| Gateway | agentgateway vs Envoy AI Gateway vs LiteLLM's own | **agentgateway v1.5.0** | Its CEL authorization applies to plain HTTP routes, which is what substitutes for kagent's missing authorizer. Others do not have that combination |
+| Gateway API CRDs | vendor into repo vs sync from upstream tag | **Sync from tag v1.6.1** | ~1 MB of generated CRDs used unmodified; vendoring adds review noise and a manual refresh step. (local-path-provisioner *is* vendored — it needed local changes) |
+| Grafana MCP | Grafana Cloud hosted `/mcp` vs self-hosted | **Self-hosted** | Keeps the tool surface inside the cluster where agentgateway can apply per-tool CEL authz, and keeps the egress allowlist narrow |
+| kagent DB | chart's bundled Postgres vs shared instance | **Shared Postgres 17.5** | Bundled ships hardcoded `kagent`/`kagent` and is marked dev-only upstream |
+| kagent DB credential | `database.postgres.url` vs `urlFile` | **`urlFile` + mounted Secret** | `url` is a plain values string and would commit the password |
+| kagent sample agents | keep vs disable | **Disable all ten** | 16 pods would re-starve the node, and ten unrelated agents with broad toolsets obscure the two-agent comparison this build exists for |
+| Agent pod label | discover upstream's vs pin our own | **Pin `kagent.dev/agent-pod=true`** | The L7 policy selector is load-bearing; it must not depend on a label upstream can rename |
+| A2A implementation | `a2a-sdk` vs implement the wire format | **Implement directly** | `a2a.server.apps` does not exist in 1.1.2 — the layout moved between minors. Three spec-pinned endpoints are not worth a dependency that churns faster than the shim |
+| Shim packaging | sidecar inside Holmes vs separate container | **Separate** | Keeps Holmes untouched, and makes the shim a genuine third-party BYO image — the case the controls must survive |
+| Container registry | ghcr public vs ghcr private + pull secret | **Private + pull secret** | A pull secret is a small amount of config; publishing an image is outward-facing and unnecessary for a lab |
+| SPIFFE/SPIRE | deploy vs defer | **Defer** | No adoption trigger has fired; `spiffe-spire.md` §12 says do not deploy |
+| Tempo / LLM traces | deploy now vs defer | **Defer** | Keeps the build finishable; the redaction contract depends on trace shapes not yet observed |
+
+# Summary: challenges and how they were resolved
+
+| # | challenge | root cause | resolution |
+|---|---|---|---|
+| 2 | Holmes had unrestricted egress for 32 days while the manifest claimed an allowlist | Policy selected `app.kubernetes.io/name: holmes`; pod is `app=holmes`. A selector matching nothing = **no policy at all** | Fixed selector; documented the invariant; re-checked every later selector against running pods |
+| 1 | LiteLLM never started — 35,981 failed creations over 32 days | `anthropic-api-key` Secret never created | Removed LiteLLM entirely; a permanently Degraded app destroys the health signal for everything else |
+| 4 | New databases could not be created | `POSTGRES_DB` and initdb hooks only run on an **empty** volume; this one was initialized 2026-07-29 | Idempotent Sync-hook Job issuing the DDL |
+| 14 | Bootstrap Job crash-looped: `syntax error at or near ":"` | `psql -c` does **not** interpolate `:'var'` — only stdin/file input does. `-v` is accepted silently | Pipe the statement instead of `-c`; verified both directions against the live DB |
+| 15 | ArgoCD wedged; the fix could not deploy | A failing Sync hook gates the app, so the sync carrying the fix was blocked. **My own retry loop made it worse** by deleting the Job before ArgoCD could observe a terminal state | Stop interfering → terminate op → clear `operationState` → re-trigger. Added `backoffLimit: 2` + `activeDeadlineSeconds: 180` |
+| 17 | Worker node went `NotReady` — "Kubelet stopped posting node status" | Nodes report the **Docker VM's** memory as allocatable, not their own container limit. Two nodes advertised ~14.8Gi on a 4.5GiB cluster | `docker update` to 4.5g/2.5g live, no restart, no state loss. **My plan's capacity math was wrong by 3x** because it trusted `kubectl` |
+| 8 | Keycloak would have served OIDC under `/auth` | Chart defaults `http.relativePath` to the pre-17 path | Set to `/` explicitly — caught by rendering, not by reading the values table |
+| 8 | Keycloak container would have exited immediately | Chart does not default `command`; `kc.sh` with no subcommand prints help | Set `kc.sh start --http-port=8080` per the chart's own README |
+| 9 | Issuer vs reachability: browser needs `localhost:8081`, pods need Service DNS | No ingress in the lab | Exploit that `issuer` and `jwks` are independent fields. **Needed three times** — Keycloak, gateway, oauth2-proxy |
+| — | Keycloak realm import aborted: `Cannot resolve variable 'env:VAR'` | config-cli substitutes over **raw file text before YAML parsing**, so it sees comments. A comment documenting the syntax broke the import | Rewrote the comment in prose; added the caveat as a warning |
+| 23 | grafana-mcp ran but nothing could reach it | Chart sets **none** of three required flags: transport defaults to stdio, address to pod-loopback, allowed-hosts to loopback | Set all three; `*` for hosts is safe behind Cilium default-deny |
+| 24 | grafana-mcp logged a SECURITY error on every start | Serving non-loopback with no caller auth; upstream says this will become a startup error | Added `MCP_GRAFANA_SERVER_TOKEN` + a caller secret |
+| 25 | 16 pods appeared and threatened the node again | Chart enables ten sample agents by default, each a Deployment | Disabled in git; deleted CRs directly because the sync loop is slower than pods schedule |
+| 29 | Every valid JWT rejected: "token uses the unknown key" | agentgateway fetches JWKS in the **control plane**, not the proxy. My policy allowed proxy→Keycloak only, so the fetch was silently dropped | Added controller egress. `i/o timeout` ≠ `connection refused` — the former is a policy drop |
+| 30 | Requests the gateway allowed still 401'd | Gateway consumes the bearer token after validating | `preserveToken: true`. The tell was `endpoint=` in the access log |
+| — | Nearly repeated the step-2 bug on the most security-critical rule | Drafted the L7 policy with `app: kagent`, which does not exist | Caught by checking running pods; `name` alone was also wrong (UI shares it) |
+| 32 | kagent `/api/*` refuses everyone, token or not | Rejected by middleware ahead of the logged handler; earlier in the v2 wiring than `ProxyAuthenticator` | Unresolved, but **the security reading is favourable**: closed to all, not open to all. UI path via oauth2-proxy is the supported route |
+| 38 | Cannot get the shim image into the cluster | Talos has no shell (`exec: "sh": not found`); gh token lacks `write:packages` | **BLOCKED** — needs `gh auth refresh -h github.com -s write:packages` |
+
+# Summary: tests run and results
+
+| # | test | result |
+|---|---|---|
+| 1 | Wave 0 — `agentic` app Healthy after LiteLLM prune (4 resources removed) | PASS |
+| 2 | Keycloak claims: `groups` present and unprefixed, `agentgateway` in `aud` | **PASS** |
+| 3 | Databases `keycloak` + `kagent` created by bootstrap Job | PASS |
+| 4 | kagent used the shared Postgres (13 tables), not the bundled one | PASS |
+| 5 | GatewayClass `agentgateway` Accepted; no Cilium contention | **PASS** |
+| 6 | xDS survives default-deny — proxy deleted, re-established, Gateway stayed PROGRAMMED | **PASS** |
+| 7 | Real traffic through gateway to a backend in another namespace | **PASS** (200) |
+| 8 | Negative control: unrouted path is not proxied | **PASS** (404) |
+| 9 | grafana-mcp: StreamableHTTP on 0.0.0.0:8000, endpoint `/mcp` | PASS |
+| 10 | grafana-mcp: caller authentication enabled | PASS |
+| 11 | kagent registered `grafana-mcp` RemoteMCPServer; tool server 124 tools | PASS |
+| 12 | **Authorization: bob (reader) DELETE `/api/agents` → 403 `reason=Authorization`** | **PASS — the headline result** |
+| 13 | No token → 401 `reason=JwtAuth` | PASS |
+| 14 | Garbage token → 401 "token header is malformed" | PASS |
+| 15 | kagent direct probe: `/api/*` 401 with and without token; `/health` 200 | PASS (documents behaviour) |
+| 16 | oauth2-proxy `/oauth2/start` → correct Keycloak URL, client, scopes, redirect_uri | PASS |
+| 17 | oauth2-proxy skip-auth route reaches upstream | PASS (200) |
+| 18 | oauth2-proxy rejects a token whose `aud` is not `kagent-ui` | PASS (correct rejection) |
+| 19–27 | A2A shim: 9 local protocol tests against a stub Holmes | **ALL PASS** |
+| — | Interactive browser login through oauth2-proxy | NOT RUN — requires a human |
+| — | Escalation test: agent pod → `POST /api/agents` blocked by L7 policy | NOT RUN — no agent pod exists yet |
+| — | End-to-end investigation via A2A | NOT RUN — blocked on image + Anthropic key |
+
+# Current state
+
+**Deployed and healthy:** Gateway API CRDs v1.6.1 · Keycloak 26.7.2 + realm ·
+agentgateway v1.5.0 + platform Gateway + CEL authz · grafana-mcp 1.3.0 with
+caller auth · kagent v0.9.12 (controller, UI, tools, kmcp) + oauth2-proxy ·
+Postgres with three databases · Cilium default-deny across five namespaces.
+
+**Degraded:** Holmes — `ANTHROPIC_API_KEY` missing; `envRef:` resolves eagerly,
+so it is a hard boot failure. The 33-day-old pod still runs, so the rollout is
+blocked rather than down.
+
+**Capacity:** worker 66% of 4.5GiB · control plane 86% of 2.5GiB.
+
+# What remains
+
+1. **`~/.secrets/anthropic-api-key`** — gates every agent answering anything.
+2. **`gh auth refresh -h github.com -s write:packages`** — gates the shim image,
+   and therefore the BYO agent.
+3. Push the shim image (private) + `imagePullSecret`.
+4. The two `Agent` CRs — `holmes-investigator` (BYO) and `grafana-analyst`
+   (Declarative).
+5. Kyverno — **not installed**; it is the only control on the `kubectl apply`
+   path that the gateway never sees.
+6. The verification checklist: escalation test from both agent types, egress
+   allowlist test, `kubectl auth can-i --list` on both ServiceAccounts.
