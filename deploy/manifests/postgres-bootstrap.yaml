@@ -24,7 +24,14 @@ metadata:
     argocd.argoproj.io/hook: Sync
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
 spec:
-  backoffLimit: 4
+  # FAIL FAST. As a Sync hook this Job gates the whole `agentic` Application:
+  # ArgoCD will not begin a sync at a newer revision while it is still waiting
+  # here. With a high backoffLimit and CrashLoopBackOff's exponential delay, a
+  # bug in this script stalls the app for many minutes — including the sync that
+  # would deliver the FIX for that bug. Two attempts and a hard 180s ceiling keep
+  # a broken hook to roughly two minutes of blocked sync.
+  backoffLimit: 2
+  activeDeadlineSeconds: 180
   ttlSecondsAfterFinished: 3600
   template:
     metadata:
