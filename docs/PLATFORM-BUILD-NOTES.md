@@ -415,10 +415,9 @@ creating a half-configured secret.
       Note that no option fixes the *reporting*: nodes will still advertise the
       VM's memory as allocatable, so the scheduler stays blind to the real
       ceiling. Honest requests and `docker stats` remain the actual guardrail.
-- [ ] `keycloak` Application auto-sync is **paused** and its StatefulSet scaled
-      to **0** as part of the step-17 recovery. Both must be reverted once
-      capacity is resolved:
-      `kubectl -n argocd patch app keycloak --type merge -p '{"spec":{"syncPolicy":{"automated":{"prune":true,"selfHeal":true}}}}'`
+- [x] ~~`keycloak` auto-sync paused / scaled to 0 during the step-17 recovery.~~
+      Restored 2026-08-31 once the node was stable; Keycloak is running and the
+      realm is applied (step 18).
 - [ ] `scripts/mint-holmes-key.sh` is dead code while LiteLLM is gone. Kept as
       the reference implementation for budgeted key minting.
 - [ ] Rotations still pending from PHASE0-NOTES: Grafana Cloud metrics write
@@ -623,3 +622,45 @@ grafana-analyst ~256Mi ≈ **2.7Gi more than exists**.
 
 The remaining waves cannot proceed on a 4.5GiB cluster. This needs a decision
 before Wave 2 — see Open items.
+
+
+#### 18. Wave 1 gate PASSED — Keycloak is up and the realm is verified
+
+Correction to step 17's framing: **Keycloak itself was never broken.** It reached
+`1/1 Running` as soon as the database existed; what followed was the node being
+starved out from under it. Once the worker recovered, Keycloak came back on its
+own and the realm import — with the comment-substitution bug fixed — ran clean:
+
+```
+Importing file 'file:/config/realm-platform.yaml'
+keycloak-config-cli ran in 00:03.826.
+job/keycloak-realm-config   Complete   1/1
+```
+
+The gate defined in the build plan was *"obtain a token via the password grant
+and confirm the groups claim and the agentgateway audience are both present"*.
+Result, for `bob` via the `platform-cli` client:
+
+```
+iss      = http://localhost:8081/realms/platform
+aud      = ['agentgateway', 'account']
+groups   = ['kagent-reader']
+azp      = platform-cli
+username = bob
+```
+
+All three load-bearing pieces are confirmed working:
+
+- **`groups` claim present and unprefixed** (`kagent-reader`, not
+  `/kagent-reader`) — `full.path: false` did what it was supposed to. Every CEL
+  policy in Wave 4 matches on this string.
+- **`agentgateway` in `aud`** — the audience mapper works, so the gateway will
+  accept these tokens and Keycloak's token exchange has the audience it requires.
+- **The issuer/reachability split works.** The discovery document advertises
+  `http://localhost:8081/realms/platform` and tokens carry that as `iss`, while
+  the server is reachable in-cluster by Service DNS for JWKS. This was the
+  riskiest design decision in Wave 1 (step 9) and it holds.
+
+**Wave 1 is complete.** The remaining blocker is purely capacity (step 17):
+Keycloak *fits*, but it leaves the worker at ~92% with nothing left for
+agentgateway, kagent, mcp-grafana, or the agents.
