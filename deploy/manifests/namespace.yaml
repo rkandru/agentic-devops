@@ -1,6 +1,10 @@
-# The agentic namespace runs the phase-0 stack: Postgres (LiteLLM spend/keys),
-# LiteLLM proxy (provider-agnostic model gateway + cost governance), and
-# HolmesGPT (read-only investigator). Nothing here needs privileged PSA.
+# The agentic namespace runs the platform's shared services: Postgres (the one
+# datastore — Keycloak and kagent each own a database in it), HolmesGPT (the
+# read-only investigator, fronted by an A2A shim in the kagent namespace), and
+# the self-hosted Grafana MCP server. Nothing here needs privileged PSA.
+#
+# The LiteLLM proxy that used to live here was removed 2026-08-31 (it had never
+# started — see PLATFORM-BUILD-NOTES.md); agents now call Anthropic directly.
 apiVersion: v1
 kind: Namespace
 metadata:

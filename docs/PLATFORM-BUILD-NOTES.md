@@ -1,0 +1,410 @@
+# Platform Build — Notes (running log)
+
+Detailed per-step log for the build described in *Two Agents on a Hardened kagent
+Platform*. Same format as [PHASE0-NOTES.md](./PHASE0-NOTES.md): decisions first,
+then dated steps with the reasoning that produced them. Talos-repo procedures
+live in `../talos` (MONITORING.md / NOTES.md are authoritative for
+cluster/monitoring).
+
+Companion research: the six pillar reports under [reports/](./reports/) and the
+consolidated [platform-readiness.md](./reports/platform-readiness/platform-readiness.md).
+
+## Goal
+
+Stand up identity → gateway → runtime (Keycloak → agentgateway → kagent) on the
+Talos homelab, then run **two agents that differ in exactly the way the research
+argues about**:
+
+| Agent | Path | What it demonstrates |
+|---|---|---|
+| `holmes-investigator` | kagent `type: BYO` — a container the platform did not write, serving A2A on :8080 | The BYOA contract, and that control-plane escalation from a BYO container needs **no prompt injection and no LLM** |
+| `grafana-analyst` | kagent `type: Declarative` — prompt + MCP tools, no image at all | The no-code path, which `do-you-need-kagent.md` §5 calls kagent's only irreplaceable capability |
+
+Running both on one hardened platform turns the kagent-vs-plain-contract
+argument into evidence.
+
+## Decisions (2026-08-31)
+
+- **No LiteLLM.** User decision: agents hold the Anthropic API key directly.
+  Removes the CVSS-9.9 upgrade blocker (B1) from scope, and removes ~21 minors
+  of Prisma migration risk. **Cost:** no per-agent dollar budgets and no spend
+  ledger — `byok-inference.md` §1 is explicit that nothing else in OSS replaces
+  that. Backstop is a provider-side spend cap on the Anthropic Console
+  workspace, which must be set before the first agent runs.
+- **Holmes gets an A2A shim.** HolmesGPT does not speak A2A (verified: its API
+  is `/api/chat`, `/api/model`, `/api/admin/*`, `/healthz`, `/readyz` — no agent
+  card, no A2A endpoint). kagent's BYO contract is verbatim *"serve the agent
+  over the A2A protocol on port 8080"*. A shim is mandatory, not polish.
+- **mcp-grafana self-hosted in-cluster**, not Grafana Cloud's hosted `/mcp`.
+  Keeps the tool surface inside the cluster where agentgateway can apply
+  per-tool CEL authorization to it — the only tool-level authz anywhere in this
+  stack.
+- **Hardened from the first apply.** Keycloak and agentgateway land before
+  kagent, per `platform-readiness.md` §4's dependency order. No agent ever runs
+  unauthenticated.
+- **Keycloak via the codecentric `keycloakx` chart, not the Operator.**
+  `keycloak.md` §9 recommends the Operator, but its own open question 5 says
+  *"pick after trying both in lab"*. For a 2-node lab under ArgoCD the plain
+  chart avoids CRD health-check and sync-wave races (`keycloak#24526`) with no
+  lost capability. Recorded as resolving that open question, not overriding it.
+
+---
+
+## Steps taken
+
+### 2026-08-31 — Wave 0: repair the existing state
+
+Nothing new gets deployed on top of a foundation that was quietly broken. Three
+pre-existing problems, found by inspecting the live cluster rather than the
+manifests.
+
+#### 1. LiteLLM had never started — removed
+
+`kubectl describe` on the LiteLLM pod:
+
+```
+Warning  Failed  2m6s (x35981 over 32d)  kubelet
+  Error: secret "anthropic-api-key" not found
+```
+
+**35,981 failed container creations over 32 days.** The `anthropic-api-key`
+Secret was listed as an open item in PHASE0-NOTES.md and never created, so
+LiteLLM never ran once — meaning the phase-0 LLM path has never worked
+end-to-end, and Holmes has been running this whole time with the placeholder
+`HOLMES_LLM_KEY` written in PHASE0-NOTES step 11.
+
+Deleted `deploy/manifests/litellm.yaml` outright rather than leaving it broken.
+Reason beyond the user's "ignore litellm": a permanently `Degraded` ArgoCD app
+destroys the health signal from every subsequent sync in this build. If
+everything is always slightly red, nothing is legibly red. Its
+`CiliumNetworkPolicy` went with it.
+
+`scripts/mint-holmes-key.sh` is now dead code — kept for now because it is the
+reference implementation of budgeted key minting, and is the thing to restore
+first if spend control comes back. Noted in open items.
+
+#### 2. The Holmes network policy matched no pods — fixed
+
+`deploy/manifests/netpol-agentic.yaml` selected the Holmes pod with:
+
+```yaml
+endpointSelector:
+  matchLabels:
+    app.kubernetes.io/name: holmes    # ← matches nothing
+```
+
+but the chart labels the pod `app=holmes`:
+
+```
+$ kubectl get pods -n agentic --show-labels
+holmes-holmes-7994f7bfcd-kmr4f   1/1   Running   32d   app=holmes,pod-template-hash=...
+```
+
+**A CiliumNetworkPolicy whose `endpointSelector` matches nothing is not a strict
+policy — it is no policy at all.** Cilium's default-deny is per-endpoint and only
+engages for endpoints some policy actually selects. So Holmes has had
+unrestricted egress for 32 days, while the manifest claimed a default-deny
+allowlist and the security posture in PLAN.md §"Security" claimed it as a
+phase-1 control.
+
+The same typo appeared in the LiteLLM policy's `fromEndpoints`, so the ingress
+allow for Holmes→LiteLLM would never have matched either. That one is moot now.
+
+Fixed the selector to `app: holmes` and added a comment block making label
+correctness an explicit, re-checkable invariant — this class of bug is silent in
+both `kubectl get cnp` and ArgoCD, which both report a policy that matches
+nothing as perfectly healthy. Verification is `kubectl get cep -n agentic`,
+which shows policy enforcement state per endpoint.
+
+This mattered enough to fix first because Holmes is about to receive a real
+Anthropic key and direct internet egress.
+
+#### 3. Network policy rewritten for the post-LiteLLM topology
+
+New shape of `netpol-agentic.yaml`:
+
+- **Holmes egress** — added `api.anthropic.com:443` (it now calls Anthropic
+  directly, with no proxy in between), plus the in-cluster `grafana-mcp` server
+  on :8000 for Wave 3. Kept K8s API, DNS, and the two Grafana Cloud FQDNs.
+- **Holmes ingress** — added the `kagent` namespace, because the A2A shim will
+  call `/api/chat` from an agent pod there.
+- **Postgres ingress** — previously admitted *only* LiteLLM. Widened to the
+  `keycloak` and `kagent` namespaces plus the bootstrap Job. Without this,
+  Keycloak and kagent both fail in the confusing way: DNS resolves, the connect
+  hangs, and the logs blame the database rather than the network.
+
+#### 4. Per-component databases via a bootstrap Job
+
+Keycloak and kagent each need their own database in the shared Postgres. The
+obvious approaches both fail here:
+
+- `POSTGRES_DB` env var — only honoured by `initdb`, i.e. only on an **empty**
+  `PGDATA`. This volume was initialized 2026-07-29 and holds live data.
+- `/docker-entrypoint-initdb.d/*.sql` — same restriction, same reason.
+
+Both are silently inert on an existing cluster: the container starts fine and
+simply never runs them, so the failure surfaces later as Keycloak reporting it
+cannot reach its database. Added `deploy/manifests/postgres-bootstrap.yaml`
+instead — an ArgoCD `Sync`-hook Job that connects and issues the DDL.
+
+Design points worth keeping:
+
+- **Idempotent by construction.** Every `CREATE` is guarded by a `SELECT 1 FROM
+  pg_roles/pg_database` check, so the hook re-running on every sync is a no-op.
+  Role passwords are re-applied with `ALTER ROLE` so rotating the Secret and
+  re-syncing is sufficient to rotate the credential.
+- **`CREATE DATABASE` gets its own `psql -c`** — it cannot run inside a
+  transaction block, so it cannot be folded into the `DO $$ ... $$` used for
+  roles.
+- **Passwords are passed as psql variables** (`-v pw="$PW"` → `:'pw'`), so psql
+  does the quoting. Interpolating them into SQL text from the shell would break
+  on any password containing a quote.
+- **It waits for Postgres** (`pg_isready` loop, 30×2s) because a Job created in
+  the same sync can start before the StatefulSet is ready.
+
+The superuser this connects as is named `litellm` — a fossil of the removed
+proxy, since it was the `POSTGRES_USER` the volume was initialized with.
+Renaming means re-initializing, which is not worth it. Called out in the
+manifest so nobody reads it as LiteLLM still being involved.
+
+Requires a new imperative Secret `platform-db-credentials` with
+`KEYCLOAK_DB_PASSWORD` and `KAGENT_DB_PASSWORD` (see Open items).
+
+Also gave the Job's pod its own `CiliumNetworkPolicy`. Not because it is
+dangerous, but because of the invariant established in step 2: an endpoint that
+no policy selects has *unrestricted* egress. Leaving a pod holding database
+superuser credentials unselected would reintroduce the same gap, in a worse
+place.
+
+#### 5. Gateway API CRDs — the undocumented prerequisite
+
+agentgateway's Kubernetes distribution *is* a Gateway API implementation, so it
+will not install without the upstream CRDs. The cluster had none — and the
+symptom is worth recording because it is distinguishable from "none installed
+yet":
+
+```
+$ kubectl get gatewayclass
+error: the server doesn't have a resource type "gatewayclass"
+```
+
+An error, not an empty list. **None of the six pillar reports mention this
+prerequisite**, including the agentgateway evaluation that specifies the install
+in detail — a good example of the gap between a component evaluation and a build
+plan.
+
+Added `apps/gateway-api-crds.yaml` to the talos repo. Decisions inside it:
+
+- **Version pinned to Gateway API v1.6.1.** agentgateway v1.5.x supports Gateway
+  API **1.4 – 1.6** on Kubernetes **1.32 – 1.37** (this cluster is 1.36). v1.6.1
+  is the latest patched release inside that window. The constraint is written
+  into the manifest header so a future upgrade of either side has the bound in
+  front of it. Note the collision: Gateway API v1.6.1 and agentgateway v1.5.0
+  are unrelated projects with adjacent-looking version numbers.
+- **Synced from the upstream repo at a tag, not vendored** — deliberately unlike
+  local-path-provisioner, which *is* vendored. The difference: local-path needed
+  a local PSA-related change, whereas this is ~1 MB of generated CRDs used
+  unmodified. Vendoring would add review noise and a manual refresh step for
+  nothing.
+- **`ServerSideApply=true` is mandatory, not stylistic.** Gateway API CRD schemas
+  exceed the 262144-byte limit on the `last-applied-configuration` annotation
+  that client-side apply writes, so a normal sync fails with
+  `metadata.annotations: Too long`.
+- **`sync-wave: "-10"`** so the CRDs land before anything that defines a
+  `Gateway` or `HTTPRoute` against them.
+
+The standard channel at v1.6.1 turned out to cover GatewayClass, Gateway,
+HTTPRoute, GRPCRoute, ReferenceGrant, ListenerSet, TCPRoute, TLSRoute, UDPRoute
+and BackendTLSPolicy — so the experimental channel is not needed. (ListenerSet
+and TCPRoute were experimental in earlier releases; the agentgateway report's
+architecture section still describes them that way.)
+
+#### 6. Holmes repointed at Anthropic
+
+`apps/holmes.yaml` in the talos repo: `modelList.claude-sonnet-5` changed from
+the LiteLLM proxy to `anthropic/claude-sonnet-5` with `api_key:
+"envRef:ANTHROPIC_API_KEY"`, replacing `envRef:HOLMES_LLM_KEY`.
+
+Recorded the trade-off in the manifest rather than only here, because that is
+where someone will be standing when they wonder where the budget went: this path
+now has no budget ceiling, no rate limit and no spend ledger. The only remaining
+control is the provider-side workspace cap.
+
+`scripts/mint-holmes-key.sh` is now dead code. Kept, not deleted — it is the
+reference implementation of budgeted key minting and the first thing to restore
+if spend control comes back.
+
+### 2026-08-31 — Wave 1: Keycloak (identity first)
+
+Identity comes first because everything downstream authorizes against its
+claims. Four things in this wave were not obvious from the pillar report.
+
+#### 7. Chart selection and version
+
+`codecentric/keycloakx` **7.3.0**, which ships appVersion **26.7.2** — precisely
+the version `keycloak.md` evaluated. That release (2026-08-19) fixed
+**CVE-2026-18963**, an unauthenticated account takeover through the
+reset-credentials flow, CVSS 9.1, patched upstream the day after disclosure.
+
+Chose the chart over the official Operator. `keycloak.md` §9 recommends the
+Operator, but its own open question 5 says *"pick after trying both in lab"* —
+so this resolves that question rather than overriding the recommendation. The
+reasoning: under ArgoCD the Operator adds CRD health-check and sync-wave races
+(`keycloak#24526`, where the realm-import Job races the server CR) and buys
+nothing here, because realm content has to be managed by keycloak-config-cli
+either way. Bitnami was never a candidate — its free catalog ended 2025-08-28
+and Keycloak is not in the surviving "secure images" set.
+
+#### 8. Two chart defaults that would have broken integrations silently
+
+Found by rendering the chart rather than trusting the values table.
+
+**`http.relativePath` defaults to `/auth`.** The chart keeps this for backwards
+compatibility with Keycloak <17. Left alone, every OIDC endpoint sits under
+`/auth` and the issuer becomes `…/auth/realms/platform`, which disagrees with
+every integration doc written for modern Keycloak — ArgoCD, agentgateway and
+oauth2-proxy all assume no prefix. `keycloak.md` §5 even notes "Keycloak ≥17
+issuer URLs have no `/auth` prefix" without mentioning that this chart
+reintroduces it. Set explicitly to `/`.
+
+**`command` is not defaulted.** The rendered StatefulSet gave the Keycloak
+container no `command` and no `args` — only the dbchecker init container had
+one. The image entrypoint is `kc.sh`, which without a subcommand prints help and
+exits. The chart README's own example sets it explicitly, so this is expected
+usage rather than a chart bug. Set to `kc.sh start --http-port=8080`.
+
+Also confirmed from the render: `KC_CACHE_STACK=jdbc-ping` (the Keycloak 26.1+
+default — no multicast, no headless-service gymnastics), and probes hitting
+`/health/*` on the separate management port 9000.
+
+#### 9. Issuer vs reachability — the lab decision that will bite at DC
+
+`KC_HOSTNAME` determines what Keycloak writes into the `iss` claim and its
+discovery document. The lab has no ingress, so humans reach Keycloak by
+port-forward on `localhost:8081` while in-cluster components reach it by Service
+DNS. **Both cannot be the hostname**, and getting this wrong produces the classic
+symptom: login works, then token validation fails at the gateway with an issuer
+mismatch, or JWKS fetch fails because the gateway cannot resolve `localhost`.
+
+Resolved by exploiting the fact that agentgateway's JWT policy takes `issuer` (a
+string match on the claim) and `jwks` (a URL it fetches) as **independent**
+fields:
+
+```
+KC_HOSTNAME = http://localhost:8081          → iss: http://localhost:8081/realms/platform
+agentgateway issuer = http://localhost:8081/realms/platform     (match the claim)
+agentgateway jwks   = http://keycloak-keycloakx-http.keycloak.svc…/certs   (reach the server)
+```
+
+So browser login and redirects keep working while the gateway still validates
+signatures. `KC_HOSTNAME_STRICT=false` is required for this and is a lab-only
+concession — at DC this collapses to one real hostname behind TLS and strict
+goes back to its default of true. Recorded in the manifest, not just here.
+
+#### 10. Realm design — two claims the entire authz layer depends on
+
+`deploy/keycloak/realm-platform.yaml`. Single realm `platform`, teams as groups.
+This is **forced, not preferred**: Standard Token Exchange is internal-internal,
+same-realm only, so realm-per-team would break the agentgateway exchange flow
+this platform is built around.
+
+Two client scopes exist because Keycloak does not emit either claim by default,
+and in both cases the failure is silent-and-misleading rather than loud:
+
+- **`groups`** (`oidc-group-membership-mapper`, `full.path: false`). Every CEL
+  policy in this platform reads `jwt.groups`. Without this scope the claim is
+  absent, every rule evaluates false, and the gateway denies everything — which
+  presents as a broken gateway, not as a missing mapper.
+- **`agentgateway-audience`** (`oidc-audience-mapper`). Needed twice over:
+  agentgateway rejects tokens that do not name it in `aud`, and Keycloak's token
+  exchange requires the exchanging client to appear in the subject token's `aud`
+  (`keycloak.md` §2). Missing it fails the exchange with an unhelpful
+  `invalid_client`.
+
+The group names `kagent-admin` and `kagent-reader` are load-bearing strings —
+the Wave 4 CEL policy matches on them literally, so renaming one here silently
+converts that policy into deny-everything.
+
+Three clients: `agentgateway` (confidential — public clients cannot perform
+token exchange), `kagent-ui` (for the oauth2-proxy sidecar), and `platform-cli`
+(public, password grant, **verification only** — it exists to mint tokens for
+the claim inspection and the 403 test).
+
+Two users: `alice` in `kagent-admin`, `bob` in `kagent-reader`. **Bob exists
+specifically to prove the negative.** A test that only ever uses an admin cannot
+distinguish "authorization worked" from "everything is permitted" — which is
+exactly the failure mode kagent's `NoopAuthorizer` produces.
+
+#### 11. Realm applied by keycloak-config-cli, not KeycloakRealmImport
+
+Pinned `adorsys/keycloak-config-cli:6.5.1-26` as an ArgoCD `Sync`-hook Job.
+
+The Operator's `KeycloakRealmImport` CR is **create-only**: it imports once and
+then ignores every later change to the CR (`keycloak#24526`), so day-2 realm
+edits silently do nothing. config-cli genuinely reconciles — diffs desired
+against live and applies the difference, including deletions
+(`IMPORT_MANAGED_GROUP=full`).
+
+Version skew to watch: the `-26` build targets Keycloak 26.1 while the server is
+26.7.2. Same major and the admin REST API is stable across minors, but this is
+the first pair to check if a realm apply starts failing after a Keycloak upgrade.
+
+`KEYCLOAK_AVAILABILITYCHECK_ENABLED=true` (300s) handles ordering, because the
+server and the realm are two independent ArgoCD Applications and sync waves do
+not order across Applications.
+
+Client secrets and user passwords are injected by config-cli variable
+substitution (`$(env:VAR)`) from the `keycloak-realm-secrets` Secret, so nothing
+credential-shaped is committed.
+
+#### 12. Realm delivered via kustomize configMapGenerator
+
+`deploy/keycloak/kustomization.yaml` — ArgoCD auto-detects kustomize when this
+file is present. Used for one purpose: turning `realm-platform.yaml` into a
+ConfigMap without pasting it inside a manifest, so the realm stays a standalone
+file that can be diffed and read on its own.
+
+Useful side effect: the generated name carries a content hash, and kustomize
+rewrites the Job's `volumes[].configMap.name` to match (verified in the built
+output). So editing the realm changes the ConfigMap name, which changes the Job
+spec, which — combined with `hook-delete-policy: BeforeHookCreation` — makes the
+edit actually re-trigger the apply. Without the hook the Job would be immutable
+and the change would never run.
+
+#### 13. Secrets bootstrap
+
+`scripts/bootstrap-secrets.sh` — idempotent and **non-destructive**: every secret
+is created only if absent. That property matters more than it looks. A script
+that regenerates the database password on each run would silently break a
+running Keycloak, since `postgres-bootstrap` would `ALTER ROLE` underneath it.
+Rotation is therefore explicit: delete the specific secret, re-run, re-sync.
+
+Creates `platform-db-credentials` (mirrored into `keycloak` and `kagent`, since
+Secrets are namespace-scoped), `keycloak-admin`, `keycloak-realm-secrets`, and —
+if the key file exists — `kagent-anthropic` plus an `ANTHROPIC_API_KEY` patch
+into the existing `holmes-env`.
+
+The Anthropic key is read from `~/.secrets/anthropic-api-key`, never passed as
+an argument or environment variable where it would land in shell history or the
+process table. **That file is still missing** — it is the same open item from
+PHASE0-NOTES that has been outstanding since 2026-07-29 and is the direct cause
+of LiteLLM never having started. The script warns and exits cleanly rather than
+creating a half-configured secret.
+
+---
+
+## Open items
+
+- [ ] **`~/.secrets/anthropic-api-key` does not exist.** Blocks Holmes and both
+      agents from calling a model. `printf '%s' 'sk-ant-...' > ~/.secrets/anthropic-api-key`
+      then re-run `scripts/bootstrap-secrets.sh`.
+- [ ] **Set a spend cap on the Anthropic Console workspace** that issues that
+      key, before any agent runs. With LiteLLM gone this is the only spend
+      control in the system.
+- [ ] Nothing in Waves 0–1 has been applied to the cluster yet — all changes are
+      in git working trees in two repos (`agentic-devops`, `talos`) and neither
+      is committed or pushed.
+- [ ] `scripts/mint-holmes-key.sh` is dead code while LiteLLM is gone. Kept as
+      the reference implementation for budgeted key minting.
+- [ ] Rotations still pending from PHASE0-NOTES: Grafana Cloud metrics write
+      token; ArgoCD repo creds → fine-grained PATs.

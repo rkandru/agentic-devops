@@ -1,0 +1,77 @@
+# Applies realm-platform.yaml to the running Keycloak, idempotently, on every
+# ArgoCD sync. This is what makes the realm GitOps-managed rather than
+# console-managed.
+#
+# WHY NOT THE OPERATOR'S KeycloakRealmImport CR: it is create-only. It imports
+# once and then ignores every subsequent change to the CR (keycloak#24526), so
+# day-2 realm edits silently do nothing. The separate keycloak-realm-operator is
+# self-described as a temporary workaround with the same flaw. keycloak-config-cli
+# does a real reconcile: it diffs the desired realm against the live one and
+# applies the difference, including deletions.
+#
+# IMAGE PIN: 6.5.1-26 — release 6.5.1 built against the Keycloak 26 line. Note
+# the skew: that build targets 26.1 while the server here is 26.7.2. Same major,
+# and the admin REST API is stable across minors, but this is the pair to check
+# first if a realm apply starts failing after a Keycloak upgrade.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: keycloak-realm-config
+  namespace: keycloak
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 5
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app: keycloak-realm-config
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: config-cli
+          image: adorsys/keycloak-config-cli:6.5.1-26
+          env:
+            # Service DNS, not the localhost:8081 issuer — this is an admin API
+            # call from inside the cluster and has nothing to do with what the
+            # `iss` claim says.
+            - name: KEYCLOAK_URL
+              value: http://keycloak-keycloakx-http.keycloak.svc.cluster.local/
+            - name: KEYCLOAK_USER
+              valueFrom:
+                secretKeyRef: {name: keycloak-admin, key: username}
+            - name: KEYCLOAK_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: keycloak-admin, key: password}
+            - name: KEYCLOAK_SSLVERIFY
+              value: "false"
+            # The Job can be created in the same sync as the server. Without
+            # this it races Keycloak's ~40s startup and fails on connection
+            # refused before the retry budget is meaningful.
+            - name: KEYCLOAK_AVAILABILITYCHECK_ENABLED
+              value: "true"
+            - name: KEYCLOAK_AVAILABILITYCHECK_TIMEOUT
+              value: "300s"
+            - name: IMPORT_FILES_LOCATIONS
+              value: /config/realm-platform.yaml
+            # Enables $(env:VAR) substitution so client secrets and user
+            # passwords stay in a Secret instead of in the committed realm file.
+            - name: IMPORT_VARSUBSTITUTION_ENABLED
+              value: "true"
+            - name: IMPORT_MANAGED_GROUP
+              value: "full"
+          envFrom:
+            - secretRef:
+                name: keycloak-realm-secrets
+          volumeMounts:
+            - name: realm
+              mountPath: /config
+          resources:
+            requests: {cpu: 50m, memory: 256Mi}
+            limits: {memory: 512Mi}
+      volumes:
+        - name: realm
+          configMap:
+            name: keycloak-realm

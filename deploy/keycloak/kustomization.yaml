@@ -1,0 +1,19 @@
+# ArgoCD picks up kustomize automatically when this file is present. Used for
+# exactly one thing: turning realm-platform.yaml into a ConfigMap without
+# duplicating it inside a manifest, so the realm stays a readable standalone
+# file that can be diffed and linted on its own.
+#
+# The generated name carries a content hash, so editing the realm produces a new
+# ConfigMap name and kustomize rewrites the Job's volume reference to match.
+# That is what makes a realm edit actually re-trigger the apply — combined with
+# the Job's BeforeHookCreation delete policy, which sidesteps Job immutability.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: keycloak
+resources:
+  - config-cli-job.yaml
+  - netpol-keycloak.yaml
+configMapGenerator:
+  - name: keycloak-realm
+    files:
+      - realm-platform.yaml

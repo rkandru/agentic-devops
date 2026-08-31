@@ -1,0 +1,77 @@
+# Default-deny for the keycloak namespace. Same invariant as the agentic
+# policies: a pod no policy selects has unrestricted egress, so every pod that
+# runs here gets a rule.
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: keycloak
+  namespace: keycloak
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: keycloakx
+  ingress:
+    # Humans, via `kubectl port-forward -n keycloak svc/keycloak-keycloakx-http 8081:80`.
+    - fromEntities: [host, remote-node]
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}, {port: "9000", protocol: TCP}]
+    # agentgateway fetching JWKS to validate tokens, and executing RFC 8693
+    # token exchange against the token endpoint.
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: agentgateway-system
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+    # oauth2-proxy in front of the kagent UI.
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kagent
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+    - fromEndpoints:
+        - matchLabels:
+            app: keycloak-realm-config
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: agentic
+            app: postgres
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+          rules:
+            dns: [{matchPattern: "*"}]
+---
+# The realm-config Job. Talks only to Keycloak and DNS — notably NOT to the
+# internet, so a compromised config-cli image cannot phone home with the realm.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: keycloak-realm-config
+  namespace: keycloak
+spec:
+  endpointSelector:
+    matchLabels:
+      app: keycloak-realm-config
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: keycloakx
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+          rules:
+            dns: [{matchPattern: "*"}]

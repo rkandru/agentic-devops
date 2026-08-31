@@ -1,0 +1,115 @@
+# Creates the per-component databases and roles in the shared Postgres.
+#
+# WHY A JOB AND NOT env/initdb: the postgres image only runs POSTGRES_DB and
+# /docker-entrypoint-initdb.d/* on an EMPTY PGDATA. This volume was initialized
+# 2026-07-29 and holds live data, so those paths are permanently inert here.
+# Adding a database to an already-initialized cluster requires connecting and
+# issuing DDL — hence this Job.
+#
+# Runs as an ArgoCD Sync hook on every sync and is idempotent: each CREATE is
+# guarded by an existence check, so re-running is a no-op. Passwords come from
+# the imperatively-created `platform-db-credentials` Secret (never committed).
+#
+# NOTE ON THE SUPERUSER NAME: the bootstrap connects as `litellm`, which is the
+# POSTGRES_USER this cluster was initialized with and therefore its superuser.
+# The name is a fossil of the removed LiteLLM deployment. Renaming it would mean
+# re-initializing the volume, which is not worth it — but do not read it as
+# implying LiteLLM is still involved.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: postgres-bootstrap
+  namespace: agentic
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+spec:
+  backoffLimit: 4
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app: postgres-bootstrap
+    spec:
+      restartPolicy: OnFailure
+      containers:
+        - name: psql
+          image: postgres:17.5-alpine
+          env:
+            - name: PGHOST
+              value: postgres.agentic.svc.cluster.local
+            - name: PGUSER
+              value: litellm
+            - name: PGDATABASE
+              value: litellm
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: postgres-credentials
+                  key: POSTGRES_PASSWORD
+            - name: KEYCLOAK_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: platform-db-credentials
+                  key: KEYCLOAK_DB_PASSWORD
+            - name: KAGENT_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: platform-db-credentials
+                  key: KAGENT_DB_PASSWORD
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -eu
+              # Wait for Postgres — the Job may start before the StatefulSet is ready.
+              for i in $(seq 1 30); do
+                pg_isready -q && break
+                echo "waiting for postgres ($i/30)"; sleep 2
+              done
+              pg_isready
+
+              # ensure_role/ensure_db are idempotent: existence-checked, and the
+              # password is passed as a psql variable (:'pw') so it is quoted by
+              # psql rather than interpolated into SQL text by the shell.
+              ensure_role() {
+                name="$1"; pw="$2"
+                if psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='$name'" | grep -q 1; then
+                  echo "role $name exists — syncing password"
+                  psql -v pw="$pw" -c "ALTER ROLE $name LOGIN PASSWORD :'pw'"
+                else
+                  echo "creating role $name"
+                  psql -v pw="$pw" -c "CREATE ROLE $name LOGIN PASSWORD :'pw'"
+                fi
+              }
+
+              ensure_db() {
+                name="$1"; owner="$2"
+                if psql -tAc "SELECT 1 FROM pg_database WHERE datname='$name'" | grep -q 1; then
+                  echo "database $name exists"
+                else
+                  # CREATE DATABASE cannot run inside a transaction block, so it
+                  # gets its own -c invocation rather than joining the DO above.
+                  echo "creating database $name"
+                  psql -c "CREATE DATABASE $name OWNER $owner"
+                fi
+              }
+
+              ensure_role keycloak "$KEYCLOAK_DB_PASSWORD"
+              ensure_role kagent   "$KAGENT_DB_PASSWORD"
+              ensure_db   keycloak keycloak
+              ensure_db   kagent   kagent
+
+              # Keycloak needs to create its own schema objects on first start.
+              psql -c "GRANT ALL ON DATABASE keycloak TO keycloak"
+              psql -c "GRANT ALL ON DATABASE kagent   TO kagent"
+              psql -d keycloak -c "GRANT ALL ON SCHEMA public TO keycloak"
+              psql -d kagent   -c "GRANT ALL ON SCHEMA public TO kagent"
+
+              echo "bootstrap complete"
+              psql -tAc "SELECT datname FROM pg_database WHERE datname IN ('keycloak','kagent')"
+          resources:
+            requests:
+              cpu: 25m
+              memory: 64Mi
+            limits:
+              memory: 128Mi

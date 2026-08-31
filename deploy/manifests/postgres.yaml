@@ -1,4 +1,12 @@
-# Postgres backs LiteLLM's virtual keys + spend tracking (cost governance).
+# The platform's single Postgres. Keycloak (realm config + persistent user
+# sessions) and kagent (its UI read-cache) each own a database here; they are
+# created by postgres-bootstrap.yaml, NOT by the env vars below — initdb only
+# runs on an empty volume and this one was initialized 2026-07-29.
+#
+# The POSTGRES_DB/USER below still say `litellm` because that is what the volume
+# was initialized with and renaming means re-initializing. `litellm` is simply
+# the superuser name now; the proxy itself was removed 2026-08-31.
+#
 # Credentials come from the imperatively-created `postgres-credentials` Secret
 # (see docs/PHASE0-NOTES.md — never committed; SOPS migration is a phase-1 item).
 # Storage: local-path provisioner (no CSI on the Docker-provisioned Talos cluster).
