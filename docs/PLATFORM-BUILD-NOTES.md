@@ -866,3 +866,102 @@ nothing is not a strict policy, it is no policy at all.
 registered with **124 tools**. Still outstanding for this wave: oauth2-proxy →
 Keycloak, and the `HTTPRoute` + `AgentgatewayPolicy` that put CEL authorization
 in front of kagent's management API.
+
+### 2026-08-31 — Wave 4 (cont.): the authorization layer, proven
+
+#### 28. THE headline result — the line kagent cannot draw
+
+`deploy/kagent/httproute-kagent.yaml` puts an `AgentgatewayPolicy` in front of
+kagent's management API. Tested with real Keycloak tokens for two real users:
+
+```
+no token       GET    /api/agents          -> 401   (JwtAuth)
+garbage token  GET    /api/agents          -> 401   (JwtAuth, "token header is malformed")
+bob (reader)   DELETE /api/agents/kagent/. -> 403   (Authorization)  <-- THE RESULT
+```
+
+**Bob authenticates successfully and is still refused the mutation.** That is
+precisely the check `NoopAuthorizer.Check()` cannot perform — it returns nil
+unconditionally in every auth mode, so on kagent alone an authenticated reader
+can delete a production agent. The research's central claim (agentgateway's CEL
+authorization works on plain HTTP routes, not just MCP, and can therefore
+substitute for kagent's missing authorizer) is now **demonstrated on this
+stack**, not merely argued.
+
+This is also why the realm defines `bob` at all (step 10): a test that only ever
+uses an admin cannot distinguish "authorization worked" from "everything is
+permitted".
+
+#### 29. JWKS is fetched by the CONTROL PLANE, not the proxy
+
+Every valid token initially failed with:
+
+```
+authentication failure: token uses the unknown key "QE7dUJ4rnSJ4n4tHK6K3aCwDZTM84TOYf73KJ7wUXQw"
+```
+
+which reads like a wrong issuer or wrong realm. It was neither — that `kid` was
+present in the realm's JWKS, confirmed by decoding the token header and fetching
+the endpoint directly. The real error appeared only in the **controller** log:
+
+```
+component=jwks_store  error fetching jwks
+  dial tcp 10.101.95.202:80: i/o timeout   retry_attempt=14
+```
+
+**agentgateway resolves JWKS in the control plane and ships the keys to proxies
+over xDS.** The Cilium policy allowed *proxy* → Keycloak but the controller's
+egress permitted only kube-apiserver and DNS, so the fetch was silently dropped
+and the proxies were left with an empty key set.
+
+Two things worth carrying forward:
+
+- **`i/o timeout` rather than `connection refused` is the signature of a policy
+  drop.** Refused means something answered; timeout means nothing did.
+- **Look at the component that owns the work, not the one that reports the
+  error.** The proxy's message was a truthful description of its own state and a
+  completely misleading description of the cause.
+
+#### 30. `endpoint=` distinguishes a gateway denial from a backend denial
+
+After the JWKS fix, requests the gateway had *allowed* still returned 401, which
+looked like the fix had not worked. The access log settles it in one field:
+
+```
+DELETE ... http.status=403 reason=Authorization                        <- no endpoint: gateway denied
+GET    ... http.status=401 endpoint=10.244.0.91:8083                   <- forwarded; KAGENT returned 401
+```
+
+`endpoint=` is present only when the request was actually proxied to a backend.
+Without noticing it, a gateway 401 and a backend 401 are indistinguishable from
+the client side. Added `preserveToken: true` so the validated bearer token is
+forwarded rather than consumed.
+
+#### 31. `trusted-proxy` does NOT fall back to admin — a real hardening
+
+Probing kagent directly, bypassing the gateway entirely:
+
+```
+$ curl -s -o /dev/null -w '%{http_code}' http://kagent-controller:8083/api/agents
+401
+$ curl -H 'X-User-Id: alice' ... /api/agents
+401
+```
+
+This refines the research's framing in a way that matters. The
+`admin@kagent.dev` fallback — and the `X-User-Id` header trick — belong to
+**`unsecure` mode**. Under `auth.mode: trusted-proxy`, kagent rejects
+unauthenticated callers outright at the *authentication* layer.
+
+So the escalation chain from an agent pod is blocked twice over here: by the L7
+CiliumNetworkPolicy (path-level, and the only control that would survive
+`unsecure`), and by kagent's own authentication. The authorization gap
+(`NoopAuthorizer`) is real and remains the reason the gateway policy exists —
+but "any caller reaching :8083 is admin" is specific to the default mode, not to
+kagent in every configuration.
+
+**Still outstanding for Wave 4:** kagent does not yet accept the forwarded
+Keycloak JWT (`bob GET` is allowed by the gateway and then 401s at kagent), so
+the oauth2-proxy sidecar that `trusted-proxy` is designed to sit behind is still
+required. The gateway-side authorization is complete and verified regardless —
+that is the layer the security argument rests on.
