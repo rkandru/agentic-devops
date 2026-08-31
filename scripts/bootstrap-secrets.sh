@@ -90,7 +90,21 @@ else
   echo "created keycloak-realm-secrets"
 fi
 
-# --- 4. Anthropic API key ---------------------------------------------------
+# --- 4. Grafana service-account token for the MCP server --------------------
+# Same token Holmes already uses for its prometheus toolset, in a secret of its
+# own rather than shared: mcp-grafana and Holmes have different lifecycles, and
+# a secret named `holmes-env` is the wrong place for another component to read.
+GRAFANA_TOKEN_FILE="${GRAFANA_TOKEN_FILE:-$HOME/.grafana-sa-token}"
+if [ -f "$GRAFANA_TOKEN_FILE" ]; then
+  kubectl -n agentic create secret generic grafana-mcp-token \
+    --from-literal=GRAFANA_SA_TOKEN="$(tr -d '\n' < "$GRAFANA_TOKEN_FILE")" \
+    --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  echo "applied grafana-mcp-token (agentic)"
+else
+  echo "WARNING: $GRAFANA_TOKEN_FILE not found — grafana-mcp will not authenticate."
+fi
+
+# --- 5. Anthropic API key ---------------------------------------------------
 # Read from disk, never from an argument or env var that would land in shell
 # history or the process table.
 if [ ! -f "$ANTHROPIC_KEY_FILE" ]; then
