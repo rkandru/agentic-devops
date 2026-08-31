@@ -94,14 +94,23 @@ fi
 # Same token Holmes already uses for its prometheus toolset, in a secret of its
 # own rather than shared: mcp-grafana and Holmes have different lifecycles, and
 # a secret named `holmes-env` is the wrong place for another component to read.
+# The secret carries TWO tokens with opposite directions, which is worth keeping
+# straight:
+#   GRAFANA_SA_TOKEN  — what the MCP server presents TO Grafana Cloud (outbound)
+#   MCP_SERVER_TOKEN  — what callers must present TO the MCP server (inbound)
+# The second exists because mcp-grafana logs a SECURITY error when serving on a
+# non-loopback address with no caller auth, and upstream states it will become a
+# startup error in a future release.
 GRAFANA_TOKEN_FILE="${GRAFANA_TOKEN_FILE:-$HOME/.grafana-sa-token}"
-if [ -f "$GRAFANA_TOKEN_FILE" ]; then
+if has_secret agentic grafana-mcp-token; then
+  echo "grafana-mcp-token exists — leaving alone"
+elif [ -f "$GRAFANA_TOKEN_FILE" ]; then
   kubectl -n agentic create secret generic grafana-mcp-token \
     --from-literal=GRAFANA_SA_TOKEN="$(tr -d '\n' < "$GRAFANA_TOKEN_FILE")" \
-    --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-  echo "applied grafana-mcp-token (agentic)"
+    --from-literal=MCP_SERVER_TOKEN="$(gen)" >/dev/null
+  echo "created grafana-mcp-token (agentic)"
 else
-  echo "WARNING: $GRAFANA_TOKEN_FILE not found — grafana-mcp will not authenticate."
+  echo "WARNING: $GRAFANA_TOKEN_FILE not found — grafana-mcp cannot reach Grafana."
 fi
 
 # --- 5. Anthropic API key ---------------------------------------------------
