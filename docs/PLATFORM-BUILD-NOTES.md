@@ -401,20 +401,7 @@ creating a half-configured secret.
 - [ ] **Set a spend cap on the Anthropic Console workspace** that issues that
       key, before any agent runs. With LiteLLM gone this is the only spend
       control in the system.
-- [ ] **BLOCKER: cluster capacity (step 17).** The lab is 4.5GiB across two
-      Docker-capped nodes, not the ~14.8Gi `kubectl` reports. The remaining waves
-      need ~2.7Gi more than exists. Options, cheapest first:
-      1. `docker update --memory 4.5g --memory-swap 4.5g homelab-worker-1` and
-         `--memory 2.5g` on the control plane. Applies to running containers, no
-         restart, no state loss. Fits inside the current 8.2GB Docker VM with
-         ~1.2GB spare. Mirror the change into `talos/scripts/cluster-up.sh` or a
-         future `cluster-up.sh` run silently reverts it.
-      2. Raise Docker Desktop's VM memory (8.2GB now, 16GB Mac) and then size the
-         nodes at worker 6GiB / control plane 3GiB for real headroom.
-      3. Shrink scope — Keycloak alone is 1280Mi and is the single largest item.
-      Note that no option fixes the *reporting*: nodes will still advertise the
-      VM's memory as allocatable, so the scheduler stays blind to the real
-      ceiling. Honest requests and `docker stats` remain the actual guardrail.
+- [x] ~~**BLOCKER: cluster capacity (step 17).**~~ RESOLVED 2026-08-31 — see step 19.
 - [x] ~~`keycloak` auto-sync paused / scaled to 0 during the step-17 recovery.~~
       Restored 2026-08-31 once the node was stable; Keycloak is running and the
       realm is applied (step 18).

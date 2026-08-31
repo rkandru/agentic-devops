@@ -1,0 +1,54 @@
+# The single platform Gateway. One shared Gateway owned by the platform, with
+# team namespaces attaching their own HTTPRoutes to it — the standard Gateway
+# API tenancy split, and the shape the DC build should inherit unchanged.
+---
+# Provisioning knobs for the proxy Deployment the agentgateway deployer creates
+# for the Gateway below.
+#
+# API GROUP IS `agentgateway.dev`, NOT `gateway.agentgateway.dev`. The research
+# report's worked example guessed the latter and flagged it as illustrative;
+# verified here against the installed v1.5.0 CRDs with `kubectl explain`.
+apiVersion: agentgateway.dev/v1alpha1
+kind: AgentgatewayParameters
+metadata:
+  name: platform
+  namespace: agentgateway-system
+spec:
+  service:
+    # `spec` takes a partial ServiceSpec merged by Strategic Merge Patch.
+    # ClusterIP because this lab has no LoadBalancer — a LoadBalancer Service
+    # would sit in <pending> forever. Access is by port-forward. At DC this
+    # becomes a real LoadBalancer or an ingress in front.
+    spec:
+      type: ClusterIP
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: platform
+  namespace: agentgateway-system
+spec:
+  gatewayClassName: agentgateway
+  infrastructure:
+    parametersRef:
+      group: agentgateway.dev
+      kind: AgentgatewayParameters
+      name: platform
+  listeners:
+    - name: http
+      port: 8080
+      protocol: HTTP
+      allowedRoutes:
+        namespaces:
+          # Routes attach from any namespace: kagent (management API + A2A) and
+          # agentic (mcp-grafana) both need to. Cross-namespace *backend*
+          # references still require a ReferenceGrant, which is the control that
+          # actually matters — this only governs which namespaces may attach a
+          # route to this listener.
+          from: All
