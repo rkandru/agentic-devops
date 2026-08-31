@@ -41,6 +41,23 @@ spec:
             - {port: "9093", protocol: TCP}
   egress:
     - toEntities: [kube-apiserver]
+    # JWKS. NOT an obvious rule, and its absence cost a debugging session:
+    # agentgateway resolves JWKS in the CONTROL PLANE, not the data plane. The
+    # controller fetches the key set (component=jwks_store) and ships the keys
+    # to proxies over xDS. So a JWT policy whose jwks URL is only reachable from
+    # the proxy fails, and fails misleadingly — the proxy reports
+    #   "authentication failure: token uses the unknown key <kid>"
+    # which reads like a wrong-issuer or wrong-realm problem, not a network one.
+    # The real error is only visible in the CONTROLLER log:
+    #   error fetching jwks ... dial tcp 10.101.95.202:80: i/o timeout
+    # `i/o timeout` rather than `connection refused` is the signature of a
+    # silent policy drop.
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: keycloak
+            app.kubernetes.io/name: keycloakx
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
     - toEndpoints:
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: kube-system
