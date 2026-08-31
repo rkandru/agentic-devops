@@ -408,3 +408,56 @@ creating a half-configured secret.
       the reference implementation for budgeted key minting.
 - [ ] Rotations still pending from PHASE0-NOTES: Grafana Cloud metrics write
       token; ArgoCD repo creds → fine-grained PATs.
+
+### 2026-08-31 — Wave 0/1 applied to the cluster
+
+Pushed both repos (`agentic-devops` 8bc2db4, `talos-homelab` 902af90). ArgoCD
+auto-sync with `prune: true` means the push *is* the deploy.
+
+Note on the push: `origin/main` had moved — PR #2 merged the research branch
+server-side while this work was in progress — so local `main` had the same
+research content linearly plus the build commit, and the two had diverged. Since
+the build commit touches only build files and the research was already upstream,
+the fix was a reset to `origin/main` and a cherry-pick of the one commit, not a
+merge.
+
+Result: `gateway-api-crds` Healthy, `keycloak` and `keycloak-config` created and
+syncing, and **LiteLLM fully pruned** — Deployment, Service, ConfigMap and its
+CiliumNetworkPolicy all removed, confirmed in the sync result.
+
+#### 14. Bug found by deploying: `psql -c` does not interpolate variables
+
+The bootstrap Job crash-looped immediately:
+
+```
+creating role keycloak
+ERROR:  syntax error at or near ":"
+LINE 1: CREATE ROLE keycloak LOGIN PASSWORD :'pw'
+```
+
+The script used `psql -v pw="$pw" -c "CREATE ROLE … PASSWORD :'pw'"`. **psql only
+performs `:'var'` interpolation while lexing input from stdin or a file.** With
+`-c`, the argument is sent to the server verbatim, so the server receives a
+literal `:` and rejects it. This is easy to get wrong because `-v` is accepted
+without complaint — the variable is set, it is simply never consulted.
+
+Verified both directions against the running Postgres rather than assuming
+twice:
+
+```
+$ printf "SELECT :'pw';\n" | psql -v pw="p@ss'quote" -tA
+p@ss'quote                     # interpolated, and the embedded quote is safe
+
+$ psql -v pw="x" -tAc "SELECT :'pw'"
+ERROR:  syntax error at or near ":"
+```
+
+Fixed by piping the statement instead of passing `-c`. This keeps the original
+security property — psql does the quoting, so a password containing a quote
+cannot break out of the SQL — which is why the answer is not "just interpolate
+it in the shell".
+
+Worth recording as a category, not just an incident: the manifest passed
+`kubectl apply --dry-run=client`, `helm template`, and `kubectl kustomize`
+cleanly. None of those execute anything. Shell embedded in a manifest is the
+part of a GitOps repo that static validation cannot reach.

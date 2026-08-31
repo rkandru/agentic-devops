@@ -69,16 +69,22 @@ spec:
               pg_isready
 
               # ensure_role/ensure_db are idempotent: existence-checked, and the
-              # password is passed as a psql variable (:'pw') so it is quoted by
-              # psql rather than interpolated into SQL text by the shell.
+              # password is passed as a psql variable (:'pw') so psql quotes it
+              # rather than the shell interpolating it into SQL text.
+              # NOTE: the SQL is PIPED to psql, not passed with -c. psql only
+              # performs :'var' interpolation while lexing input from stdin or a
+              # file — with -c the argument is sent to the server verbatim and
+              # the server rejects it with `syntax error at or near ":"`.
+              # Piping keeps the password out of SQL text the shell assembles,
+              # so a password containing a quote cannot break out.
               ensure_role() {
                 name="$1"; pw="$2"
                 if psql -tAc "SELECT 1 FROM pg_roles WHERE rolname='$name'" | grep -q 1; then
                   echo "role $name exists — syncing password"
-                  psql -v pw="$pw" -c "ALTER ROLE $name LOGIN PASSWORD :'pw'"
+                  printf "ALTER ROLE %s LOGIN PASSWORD :'pw';\n" "$name" | psql -v pw="$pw"
                 else
                   echo "creating role $name"
-                  psql -v pw="$pw" -c "CREATE ROLE $name LOGIN PASSWORD :'pw'"
+                  printf "CREATE ROLE %s LOGIN PASSWORD :'pw';\n" "$name" | psql -v pw="$pw"
                 fi
               }
 
