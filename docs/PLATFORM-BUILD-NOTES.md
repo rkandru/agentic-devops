@@ -401,9 +401,24 @@ creating a half-configured secret.
 - [ ] **Set a spend cap on the Anthropic Console workspace** that issues that
       key, before any agent runs. With LiteLLM gone this is the only spend
       control in the system.
-- [ ] Nothing in Waves 0–1 has been applied to the cluster yet — all changes are
-      in git working trees in two repos (`agentic-devops`, `talos`) and neither
-      is committed or pushed.
+- [ ] **BLOCKER: cluster capacity (step 17).** The lab is 4.5GiB across two
+      Docker-capped nodes, not the ~14.8Gi `kubectl` reports. The remaining waves
+      need ~2.7Gi more than exists. Options, cheapest first:
+      1. `docker update --memory 4.5g --memory-swap 4.5g homelab-worker-1` and
+         `--memory 2.5g` on the control plane. Applies to running containers, no
+         restart, no state loss. Fits inside the current 8.2GB Docker VM with
+         ~1.2GB spare. Mirror the change into `talos/scripts/cluster-up.sh` or a
+         future `cluster-up.sh` run silently reverts it.
+      2. Raise Docker Desktop's VM memory (8.2GB now, 16GB Mac) and then size the
+         nodes at worker 6GiB / control plane 3GiB for real headroom.
+      3. Shrink scope — Keycloak alone is 1280Mi and is the single largest item.
+      Note that no option fixes the *reporting*: nodes will still advertise the
+      VM's memory as allocatable, so the scheduler stays blind to the real
+      ceiling. Honest requests and `docker stats` remain the actual guardrail.
+- [ ] `keycloak` Application auto-sync is **paused** and its StatefulSet scaled
+      to **0** as part of the step-17 recovery. Both must be reverted once
+      capacity is resolved:
+      `kubectl -n argocd patch app keycloak --type merge -p '{"spec":{"syncPolicy":{"automated":{"prune":true,"selfHeal":true}}}}'`
 - [ ] `scripts/mint-holmes-key.sh` is dead code while LiteLLM is gone. Kept as
       the reference implementation for budgeted key minting.
 - [ ] Rotations still pending from PHASE0-NOTES: Grafana Cloud metrics write
@@ -540,3 +555,71 @@ the key exists.
 **This is now the single blocking item for the whole build.** Everything through
 Wave 1 is deployable and deployed without it; nothing that calls a model works
 until it is present.
+
+#### 17. BLOCKER — the cluster is ~3x smaller than the plan assumed
+
+Deploying Keycloak took the worker node **NotReady**:
+
+```
+$ kubectl get nodes
+homelab-worker-1   NotReady   <none>   53d   v1.36.2
+
+Conditions: Ready=Unknown  "Kubelet stopped posting node status."
+```
+
+Not a Keycloak fault. The kubelet was starved.
+
+**The measurement that explains everything:**
+
+```
+$ docker stats --no-stream
+homelab-worker-1        2.477GiB / 2.5GiB   99.07%   CPU 181%
+homelab-controlplane-1  1.769GiB / 2GiB     88.44%
+
+$ grep memory talos/scripts/cluster-up.sh
+  --memory-controlplanes 2.0GiB
+  --memory-workers 2.5GiB
+
+$ docker info --format '{{.MemTotal}}'   →  8.2 GB   (Docker Desktop VM)
+$ sysctl hw.memsize                      →  16 GB    (the Mac)
+```
+
+**The trap:** each Talos node reports **~7.4Gi allocatable** — the VM's memory,
+not its own container limit. Two nodes therefore advertise ~14.8Gi of schedulable
+memory on a cluster whose containers are capped at **4.5GiB combined**. The
+Kubernetes scheduler cannot see the cgroup ceiling it is really working against,
+so it cheerfully places pods until the kubelet itself is squeezed out.
+
+The worker was already showing `memory requests 3884Mi (52%)` against a node that
+only has 2.5GiB in reality — over-committed by ~1.5x *before* Keycloak. Keycloak
+requests 1280Mi (over half the worker's true capacity) with a 1792Mi limit and a
+JVM sized to 70% of it. That was the tipping point.
+
+**This invalidates the capacity line in the build plan**, which read: *"New
+requests ≈ 2.3Gi (Keycloak 1.25Gi dominates) against ~14.7Gi allocatable, 28%
+currently used on the worker. Fits."* The 14.7Gi came from `kubectl get nodes`
+and was wrong by roughly 3x. Node-reported allocatable is not trustworthy on
+`talosctl cluster create --docker`; `docker stats` is.
+
+**Recovery performed** (non-destructive, no state lost):
+
+1. Paused the `keycloak` Application's auto-sync and scaled its StatefulSet to 0,
+   so the node would not be starved again the moment it came back.
+2. `docker restart homelab-worker-1` — the container was still `Up`; only the
+   kubelet inside had wedged.
+3. Both nodes `Ready`; ArgoCD reconciled the stale `Unknown` pods.
+
+**Remaining headroom, with Keycloak at zero replicas:**
+
+| | limit | in use | free |
+|---|---|---|---|
+| worker | 2.5GiB | 2.161GiB (86%) | ~0.34GiB |
+| control plane | 2.0GiB | 1.795GiB (90%) | ~0.21GiB |
+
+**What the rest of the build needs** (requests; real usage runs higher):
+Keycloak 1280Mi · kagent controller+UI+tools ~512Mi · agentgateway ~320Mi ·
+mcp-grafana ~128Mi · oauth2-proxy ~64Mi · Holmes A2A shim ~128Mi ·
+grafana-analyst ~256Mi ≈ **2.7Gi more than exists**.
+
+The remaining waves cannot proceed on a 4.5GiB cluster. This needs a decision
+before Wave 2 — see Open items.
