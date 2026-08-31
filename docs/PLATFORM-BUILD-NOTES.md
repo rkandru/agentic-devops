@@ -651,3 +651,108 @@ All three load-bearing pieces are confirmed working:
 **Wave 1 is complete.** The remaining blocker is purely capacity (step 17):
 Keycloak *fits*, but it leaves the worker at ~92% with nothing left for
 agentgateway, kagent, mcp-grafana, or the agents.
+
+### 2026-08-31 — Wave 2: agentgateway, and M7 resolved
+
+#### 19. Capacity fixed in place, no state lost
+
+Chose option 1 from step 17's open item. `docker update` changes a running
+container's cgroup limit without recreating it:
+
+```
+docker update --memory 4.5g --memory-swap 4.5g homelab-worker-1
+docker update --memory 2.5g --memory-swap 2.5g homelab-controlplane-1
+```
+
+| | before | after |
+|---|---|---|
+| worker | 2.477GiB / 2.5GiB — 99% | 2.034GiB / 4.5GiB — **45%** |
+| control plane | 1.769GiB / 2GiB — 88% | 1.828GiB / 2.5GiB — **73%** |
+
+7GiB of 8.2GB VM, ~1.2GB left for Docker itself. Mirrored into
+`talos/scripts/cluster-up.sh` with a sizing note, because a live `docker update`
+is invisible to the script and the next `cluster-up.sh` would silently revert it.
+
+The note records the trap itself, not just the number: node-reported
+`allocatable` is the VM's memory, not the container limit, so the scheduler
+cannot see the ceiling. **`docker stats` is the source of truth; `kubectl` is
+not.** The failure signature is worth memorising — the node goes `NotReady` with
+*"Kubelet stopped posting node status"* rather than any pod being OOMKilled,
+because the kubelet is what gets squeezed.
+
+#### 20. M7 RESOLVED — Cilium and agentgateway coexist
+
+This was the research's top-ranked unknown ("zero documented evidence either
+way", `platform-readiness.md` §6.1) and the item everything downstream depended
+on. It has three parts; all three now have answers.
+
+**(a) GatewayClass contention — none.** Checked *before* installing:
+
+```
+$ kubectl -n kube-system get cm cilium-config -o jsonpath='{.data.enable-gateway-api}'
+    (empty — unset)
+$ grep -i gateway talos/cilium/values.yaml   → no match
+$ kubectl get gatewayclass                   → No resources found
+```
+
+Cilium only registers a GatewayClass when `gatewayAPI.enabled=true`. It is off
+and not referenced in the Helm values, so agentgateway creates the only
+GatewayClass and the two controllers never see each other's resources.
+
+**(b) xDS under default-deny — works.** Tested in the order that makes the
+result mean something: install with **no** network policy, verify healthy, then
+apply default-deny, then **delete the proxy pod** so it must re-establish the
+xDS stream from scratch under the policy. It came back `1/1` and the Gateway
+stayed `PROGRAMMED=True`.
+
+Pod readiness alone would have been weak evidence, since a proxy with an empty
+config can still report Ready — the exact silent failure the research warned
+about. So the gate is a real request:
+
+```
+$ curl http://<gateway>/realms/platform/.well-known/openid-configuration
+  issuer   = http://localhost:8081/realms/platform
+  HTTP=200
+
+$ curl http://<gateway>/admin/master/console/     # not in the route's PathPrefix
+  HTTP=404
+```
+
+200 through the proxy to a backend **in another namespace** under default-deny,
+and a 404 on an unrouted path proving the match is real rather than a catch-all.
+
+**(c) Egress holes — correct as written.** Ports came from the rendered chart
+rather than guesswork: **9978** xDS gRPC, 9093 health, 9092 metrics.
+
+**Consequence:** the composition the research called the most consequential
+finding — agentgateway's CEL authorization standing in for kagent's
+`NoopAuthorizer` — is now known to be reachable on this stack. Waves 3-5 are
+unblocked.
+
+#### 21. Two schema facts the reports got wrong or left illustrative
+
+- **API group is `agentgateway.dev`, not `gateway.agentgateway.dev`.** The
+  worked example in `sre-agent-production-example.md` uses the latter and
+  honestly flags its `AgentgatewayPolicy` schema as illustrative. Confirmed with
+  `kubectl explain` against the installed v1.5.0 CRDs. Every manifest in
+  `deploy/agentgateway/` is validated with `--dry-run=server`, which checks
+  against real CRD schemas, rather than `--dry-run=client`, which does not.
+- **`resources` is top-level in the agentgateway chart, not under `controller`.**
+  Nesting it — the obvious guess, and what the neighbouring `controller.*` keys
+  invite — is **silently ignored**, because Helm does not error on unrecognised
+  values. Caught by rendering and grepping the Deployment, not by reading docs.
+
+#### 22. A consequence of step 9 that Wave 4 must not forget
+
+The discovery document served through the gateway advertises:
+
+```
+jwks_uri = http://localhost:8081/realms/platform/protocol/openid-connect/certs
+```
+
+That is correct for browsers and **unreachable from inside the cluster**. So the
+`AgentgatewayPolicy` JWT config must set `jwks` to the in-cluster Service URL
+**explicitly** and must not be allowed to discover it from the issuer. This is
+the flip side of the issuer/reachability split chosen in step 9 — it works
+precisely because agentgateway takes `issuer` and `jwks` as independent fields,
+but only if both are set by hand.
