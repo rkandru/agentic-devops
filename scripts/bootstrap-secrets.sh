@@ -142,7 +142,23 @@ elif has_secret agentic grafana-mcp-token; then
   echo "created grafana-mcp-caller (kagent)"
 fi
 
-# --- 6. Anthropic API key ---------------------------------------------------
+# --- 6. oauth2-proxy credentials for the kagent UI -------------------------
+# client-id / client-secret must match the `kagent-ui` client in the realm;
+# cookie-secret must be exactly 16, 24 or 32 bytes (oauth2-proxy refuses to
+# start otherwise, with an error that does not name the length).
+if has_secret kagent kagent-oauth2-proxy; then
+  echo "kagent-oauth2-proxy exists — leaving alone"
+else
+  UI_SECRET=$(kubectl -n keycloak get secret keycloak-realm-secrets \
+    -o jsonpath='{.data.KAGENT_UI_CLIENT_SECRET}' | base64 -d)
+  kubectl -n kagent create secret generic kagent-oauth2-proxy \
+    --from-literal=client-id=kagent-ui \
+    --from-literal=client-secret="$UI_SECRET" \
+    --from-literal=cookie-secret="$(openssl rand -base64 32 | head -c 32)" >/dev/null
+  echo "created kagent-oauth2-proxy (kagent)"
+fi
+
+# --- 7. Anthropic API key ---------------------------------------------------
 # Read from disk, never from an argument or env var that would land in shell
 # history or the process table.
 if [ ! -f "$ANTHROPIC_KEY_FILE" ]; then

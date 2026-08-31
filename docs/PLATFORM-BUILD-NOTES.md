@@ -965,3 +965,98 @@ Keycloak JWT (`bob GET` is allowed by the gateway and then 401s at kagent), so
 the oauth2-proxy sidecar that `trusted-proxy` is designed to sit behind is still
 required. The gateway-side authorization is complete and verified regardless —
 that is the layer the security argument rests on.
+
+### 2026-09-01 — Closing the oauth2-proxy gap
+
+#### 32. Why kagent's `/api/*` refuses everyone, and what that actually means
+
+Probing the controller directly, bypassing the gateway entirely:
+
+```
+/health            noauth=200   withJWT=200
+/api/agents        noauth=401   withJWT=401
+/api/modelconfigs  noauth=401   withJWT=401
+/api/toolservers   noauth=401   withJWT=401
+```
+
+The `/api/*` requests never appear in the controller's request log at all — only
+`/health` does — so they are rejected by middleware ahead of the logging handler.
+
+Reading `go/core/internal/httpserver/auth/proxy_authn.go` at v0.9.12, the
+`ProxyAuthenticator` should accept our token: it cuts the `Bearer ` prefix,
+parses the payload **without validating it** ("oauth2-proxy or k8s service
+account already validated"), and takes `sub` for the direct-user branch. Our
+token satisfies every one of those. So the rejection is happening somewhere
+earlier in the v2 controller's wiring than this authenticator.
+
+**The security reading is the important part, and it is favourable.** In
+`trusted-proxy` mode kagent's management API is *closed to everyone*, with or
+without a token — not "open to everyone", which is the `unsecure` default the
+research describes. This is a usability gap, not a security gap. The surface
+that `NoopAuthorizer` fails to authorize is, in this configuration, one that
+authentication never lets you reach in the first place.
+
+#### 33. oauth2-proxy, and the issuer/reachability split a third time
+
+The path kagent actually designs for is the **UI behind oauth2-proxy** — the
+chart's subchart has `upstream: http://kagent-ui:8080`, not the controller API.
+Enabled it against Keycloak.
+
+This needed **OIDC discovery turned off**. Discovery pulls every endpoint from
+the issuer's well-known document, which advertises `localhost:8081` — reachable
+by the human's browser and by nothing inside the cluster. So each endpoint is
+pinned on the side that has to reach it:
+
+| arg | value | reachable by |
+|---|---|---|
+| `login-url` | `http://localhost:8081/...auth` | the browser |
+| `redeem-url` | `http://keycloak-keycloakx-http.keycloak.svc...` | the pod |
+| `oidc-jwks-url` | `http://keycloak-keycloakx-http.keycloak.svc...` | the pod |
+| `oidc-issuer-url` | `http://localhost:8081/realms/platform` | nothing — it is only compared against `iss` |
+
+That is the same split as step 9 (Keycloak) and step 22 (the gateway), now for
+the third component. **It is the defining constraint of running an IdP behind a
+port-forward**, and every component that talks to Keycloak has needed an
+explicit answer to it.
+
+`cookie-secure: false` because the lab is plain HTTP; a secure cookie would
+never be returned and the login loop would never terminate. Back to `true`
+behind TLS at DC.
+
+Verified working:
+
+```
+[oauthproxy.go:161] Skipping JWT tokens from configured OIDC issuer: "http://localhost:8081/realms/platform"
+[oauthproxy.go:171] OAuthProxy configured for OpenID Connect Client ID: kagent-ui
+[proxy.go:89]       mapping path "/" => upstream "http://kagent-ui:8080"
+
+GET /oauth2/start -> 302
+  Location: http://localhost:8081/realms/platform/protocol/openid-connect/auth
+            ?client_id=kagent-ui
+            &redirect_uri=http%3A%2F%2Flocalhost%3A8001%2Foauth2%2Fcallback
+            &scope=openid+profile+email+groups
+
+GET /health -> 200   (skip-auth route reaches the upstream)
+```
+
+The redirect target, client, scopes and `redirect_uri` all match the realm.
+
+**One result worth reading correctly rather than as a failure.** Presenting
+alice's bearer token to oauth2-proxy returns 403, despite `skip-jwt-bearer-tokens`
+being on. That is **correct**: the token was minted by the `platform-cli` client
+with `aud: [agentgateway, account]`, and oauth2-proxy verifies the audience
+matches its own client (`kagent-ui`). A token issued for a different audience
+*should* be refused — accepting it would be the bug. The genuine path mints the
+token for `kagent-ui` during the browser login.
+
+**Remaining verification is interactive** and cannot be driven headlessly:
+
+```
+kubectl -n keycloak port-forward svc/keycloak-keycloakx-http 8081:80 &
+kubectl -n kagent   port-forward svc/kagent-oauth2-proxy    8001:4180 &
+open http://localhost:8001/          # log in as alice or bob
+```
+
+Both port-forwards are required, on exactly those local ports — the issuer, the
+registered `redirect_uri`, and the login URL are all pinned to `localhost:8081`
+and `localhost:8001`.
