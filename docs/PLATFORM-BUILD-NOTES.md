@@ -756,3 +756,113 @@ That is correct for browsers and **unreachable from inside the cluster**. So the
 the flip side of the issuer/reachability split chosen in step 9 — it works
 precisely because agentgateway takes `issuer` and `jwks` as independent fields,
 but only if both are set by hand.
+
+### 2026-08-31 — Wave 3: mcp-grafana
+
+#### 23. Three mandatory flags the chart sets none of
+
+`grafana-community/grafana-mcp` 0.22.0 (app 1.3.0) exposes a container port
+named `mcp-http` on 8000 and defaults its Service to 8000 — which reads as "HTTP
+server, ready to go". It is not. Three flags are required and the chart supplies
+none of them; each fails **silently**, leaving a pod that runs happily while
+nothing can reach it:
+
+| flag | default | what the default does |
+|---|---|---|
+| `-t streamable-http` | **stdio** | never opens a socket at all |
+| `--address=0.0.0.0:8000` | `localhost:8000` | binds pod-loopback; unreachable from any other pod |
+| `--allowed-hosts=*` | loopback Host values | rejects `grafana-mcp.agentic.svc…:8000` on the **Host header**, and rejects httpGet probes, which send `Host: <pod-ip>` |
+
+`*` is defensible specifically here: Host filtering exists to stop DNS rebinding
+against browser-reachable servers, and this pod is reachable only from labelled
+sources under Cilium default-deny. The network policy is the real control.
+
+Also set `disableWrite: true` — a genuine second control, since the MCP server
+refuses write operations independent of the Grafana token's own permissions and
+independent of whatever an agent's prompt says.
+
+#### 24. The server asked for caller authentication, so it got some
+
+First start logged, at ERROR:
+
+> *SECURITY: serving on a non-loopback address with NO caller authentication.
+> Anyone who can reach this address can invoke MCP tools and use any Grafana
+> credentials the server is configured with. **This will become a startup error
+> in a future release**: set --server-auth-token.*
+
+Worth acting on rather than noting: Cilium restricts reachability but that is one
+layer, and upstream states it intends to hard-fail. Added
+`MCP_GRAFANA_SERVER_TOKEN` from a generated secret. Now:
+
+```
+level=INFO msg="Caller authentication enabled: requests must present a valid bearer token"
+level=INFO msg="Starting Grafana MCP server using StreamableHTTP transport" address=0.0.0.0:8000 endpointPath=/mcp
+```
+
+The secret holds two tokens pointing in opposite directions, which is easy to
+conflate: `GRAFANA_SA_TOKEN` is what the server presents **to** Grafana Cloud;
+`MCP_SERVER_TOKEN` is what callers must present **to** the server.
+
+### 2026-08-31 — Wave 4: kagent
+
+#### 25. Ten sample agents, enabled by default
+
+The kagent chart ships ten Declarative agents enabled out of the box — k8s,
+kgateway, istio, promql, observability, argo-rollouts, helm, and three cilium
+agents — plus its own grafana-mcp and a querydoc service. Each agent becomes its
+own Deployment on the heavier `python` ADK runtime. Within a minute of the first
+sync:
+
+```
+$ kubectl -n kagent get agents
+argo-rollouts-conversion-agent   Declarative   python
+cilium-debug-agent               Declarative   python
+... 10 total, all ContainerCreating
+```
+
+Sixteen pods in one namespace, on the worker that step 17 had just rescued. Git
+was already updated to disable them, but ArgoCD's sync loop is slower than pods
+schedule, so the CRs were deleted directly to stop the bleeding — safe, because
+the desired state in git already said they should be gone. Pod count 16 → 4,
+worker 72.9% → 69.6%.
+
+They are not only a capacity problem. This build exists to compare **exactly
+two** agents, one BYO and one Declarative; ten unrelated agents with broad
+toolsets make both the memory budget and the security story harder to reason
+about, and each is a real agent with real tools.
+
+Also disabled the bundled `grafana-mcp`: it points at an in-cluster
+`grafana.kagent:3000` that does not exist here, and two Grafana tool surfaces
+would make "which one is authorized?" ambiguous — the opposite of the point.
+
+#### 26. Keeping the database password out of git
+
+kagent takes its connection string as either `database.postgres.url` (a plain
+values string — would commit the password) or `urlFile` (a path). Used the
+latter with a mounted Secret via `controller.volumes` / `volumeMounts`, and
+disabled `database.postgres.bundled` — the chart's bundled Postgres ships
+hardcoded `kagent`/`kagent` credentials and is marked dev-only upstream.
+
+Verified it actually used the shared instance rather than falling back:
+
+```
+$ psql -d kagent -c "SELECT count(*) FROM information_schema.tables WHERE table_schema='public'"
+13
+```
+
+#### 27. Pinning the agent pod label instead of discovering it
+
+`kagent-runtime.md` open question 2 asks *"what is the exact agent pod label for
+the Cilium endpoint selector?"* — the selector for the L7 policy that is the
+only control on the east-west escalation path.
+
+Rather than discover it and depend on an upstream convention, `controller.agentDeployment.podLabels`
+stamps `kagent.dev/agent-pod: "true"` on **every** agent pod. The Wave 5 policy
+selects on that. A load-bearing security control should not rest on a label
+upstream is free to rename — and per step 2, a policy whose selector matches
+nothing is not a strict policy, it is no policy at all.
+
+**Wave 4 status:** controller, UI, kmcp and tools all `1/1`; tool server
+registered with **124 tools**. Still outstanding for this wave: oauth2-proxy →
+Keycloak, and the `HTTPRoute` + `AgentgatewayPolicy` that put CEL authorization
+in front of kagent's management API.
