@@ -1,0 +1,409 @@
+<title>Three Runtimes, One Substrate</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
+
+<style>
+:root{
+  --bg:#FBFCFD; --surface:#FFFFFF; --surface-2:#F4F7F9;
+  --ink:#111820; --slate:#5A6672; --faint:#8A96A1;
+  --hair:#E3E8ED; --hair-strong:#CFD8E0;
+  --accent:#1F5FA8; --accent-soft:#EAF1FA;
+  --adopt:#1B7F5A; --adopt-soft:#E6F4EE;
+  --caution:#B5761F; --caution-soft:#FBF1E2;
+  --blocked:#B4453C; --blocked-soft:#FBEDEC;
+  --shadow:0 1px 2px rgba(17,24,32,.04),0 8px 24px rgba(17,24,32,.05);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0E1216; --surface:#151B21; --surface-2:#1A2229;
+    --ink:#E6EBEF; --slate:#9DAAB5; --faint:#75828D;
+    --hair:#232C34; --hair-strong:#33404A;
+    --accent:#6BA5E7; --accent-soft:#16283C;
+    --adopt:#4DBE8E; --adopt-soft:#13291F;
+    --caution:#E0A44C; --caution-soft:#2C2214;
+    --blocked:#E8756A; --blocked-soft:#2E1917;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.35);
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0E1216; --surface:#151B21; --surface-2:#1A2229;
+  --ink:#E6EBEF; --slate:#9DAAB5; --faint:#75828D;
+  --hair:#232C34; --hair-strong:#33404A;
+  --accent:#6BA5E7; --accent-soft:#16283C;
+  --adopt:#4DBE8E; --adopt-soft:#13291F;
+  --caution:#E0A44C; --caution-soft:#2C2214;
+  --blocked:#E8756A; --blocked-soft:#2E1917;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.35);
+}
+
+*{box-sizing:border-box}
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font-family:"Source Serif 4",Georgia,serif;
+  font-size:17px; line-height:1.65;
+  -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:1180px;margin:0 auto;padding:0 28px}
+.col{max-width:68ch}
+
+h1,h2,h3,h4,.ui{font-family:"IBM Plex Sans",system-ui,-apple-system,sans-serif}
+h1{font-size:clamp(2.1rem,4.6vw,3.15rem);line-height:1.05;letter-spacing:-.028em;font-weight:600;margin:0;text-wrap:balance}
+h2{font-size:clamp(1.5rem,2.6vw,1.95rem);line-height:1.15;letter-spacing:-.02em;font-weight:600;margin:0 0 .5rem;text-wrap:balance}
+h3{font-size:1.18rem;line-height:1.25;letter-spacing:-.012em;font-weight:600;margin:0 0 .35rem;text-wrap:balance}
+h4{font-size:.95rem;font-weight:600;margin:0 0 .3rem;letter-spacing:-.005em}
+p{margin:0 0 1.05rem}
+a{color:var(--accent);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--accent) 30%,transparent)}
+a:hover{border-bottom-color:var(--accent)}
+a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:3px}
+strong{font-weight:600}
+code,.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.855em;font-variant-numeric:tabular-nums}
+code{background:var(--surface-2);border:1px solid var(--hair);border-radius:4px;padding:.08em .34em;white-space:nowrap}
+
+.eyebrow{font-family:"IBM Plex Sans",sans-serif;font-size:.7rem;font-weight:600;letter-spacing:.13em;text-transform:uppercase;color:var(--faint);margin:0 0 .7rem}
+
+/* ---------- masthead ---------- */
+header.top{border-bottom:1px solid var(--hair);padding:64px 0 46px;margin-bottom:56px;background:var(--surface)}
+.lede{font-size:1.16rem;color:var(--slate);margin-top:1.4rem;max-width:60ch}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:26px}
+.meta span{font-family:"IBM Plex Mono",monospace;font-size:.72rem;color:var(--slate);background:var(--surface-2);border:1px solid var(--hair);border-radius:100px;padding:5px 12px}
+
+/* ---------- sections ---------- */
+section{margin-bottom:76px;scroll-margin-top:20px}
+.sec-head{border-top:2px solid var(--ink);padding-top:14px;margin-bottom:26px}
+
+/* ---------- verdict ---------- */
+.verdict{background:var(--surface);border:1px solid var(--hair);border-radius:12px;padding:30px 32px;box-shadow:var(--shadow)}
+.verdict p:last-child{margin-bottom:0}
+.vgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(232px,1fr));gap:14px;margin-top:26px}
+.vcard{background:var(--surface);border:1px solid var(--hair);border-left:3px solid var(--hair-strong);border-radius:8px;padding:16px 18px}
+.vcard.a{border-left-color:var(--adopt)}
+.vcard.c{border-left-color:var(--caution)}
+.vcard.b{border-left-color:var(--blocked)}
+.vcard h4{font-size:.83rem;text-transform:uppercase;letter-spacing:.06em;color:var(--faint)}
+.vcard p{font-size:.95rem;margin:0;color:var(--slate);line-height:1.55}
+.vcard .big{font-family:"IBM Plex Sans",sans-serif;font-size:1.05rem;font-weight:600;color:var(--ink);display:block;margin-bottom:.3rem;line-height:1.3}
+
+/* ---------- pills ---------- */
+.pill{display:inline-block;font-family:"IBM Plex Sans",sans-serif;font-size:.68rem;font-weight:600;letter-spacing:.05em;text-transform:uppercase;padding:3px 9px;border-radius:100px;border:1px solid;white-space:nowrap;vertical-align:middle}
+.p-adopt{color:var(--adopt);background:var(--adopt-soft);border-color:color-mix(in srgb,var(--adopt) 32%,transparent)}
+.p-caution{color:var(--caution);background:var(--caution-soft);border-color:color-mix(in srgb,var(--caution) 32%,transparent)}
+.p-blocked{color:var(--blocked);background:var(--blocked-soft);border-color:color-mix(in srgb,var(--blocked) 32%,transparent)}
+.p-neutral{color:var(--slate);background:var(--surface-2);border-color:var(--hair-strong)}
+
+/* ---------- seam rulings ---------- */
+.seam{background:var(--surface);border:1px solid var(--hair);border-radius:12px;margin-bottom:22px;overflow:hidden;box-shadow:var(--shadow)}
+.seam-hd{display:flex;flex-wrap:wrap;align-items:baseline;gap:12px;padding:20px 26px 0}
+.seam-hd h3{margin:0;flex:1 1 320px}
+.seam-body{padding:12px 26px 8px}
+.seam-body>p{max-width:72ch}
+.ruling{background:var(--accent-soft);border-top:1px solid var(--hair);padding:18px 26px;display:grid;grid-template-columns:auto 1fr;gap:6px 16px;align-items:baseline}
+.ruling dt{font-family:"IBM Plex Sans",sans-serif;font-size:.68rem;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--faint)}
+.ruling dd{margin:0;font-size:.97rem;line-height:1.55}
+.ruling dd.owner{font-family:"IBM Plex Sans",sans-serif;font-weight:600;color:var(--ink)}
+
+/* ---------- tables ---------- */
+.scroller{overflow-x:auto;border:1px solid var(--hair);border-radius:10px;background:var(--surface);margin:0 0 12px;-webkit-overflow-scrolling:touch}
+table{border-collapse:collapse;width:100%;min-width:660px;font-family:"IBM Plex Sans",sans-serif;font-size:.87rem}
+th,td{text-align:left;padding:11px 15px;border-bottom:1px solid var(--hair);vertical-align:top;line-height:1.45}
+thead th{background:var(--surface-2);font-size:.72rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--slate);position:sticky;top:0;white-space:nowrap}
+tbody tr:last-child td{border-bottom:none}
+tbody tr:hover{background:var(--surface-2)}
+td.num,th.num{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.k{font-weight:600;color:var(--ink);white-space:nowrap}
+.tnote{font-size:.83rem;color:var(--faint);font-family:"IBM Plex Sans",sans-serif;margin:0 0 32px;max-width:78ch}
+
+/* ---------- diagram ---------- */
+figure{margin:0 0 14px}
+.diagram{background:var(--surface);border:1px solid var(--hair);border-radius:12px;padding:22px;overflow-x:auto;box-shadow:var(--shadow)}
+.diagram svg{display:block;min-width:820px;width:100%;height:auto}
+.d-label{font-family:"IBM Plex Sans",sans-serif;font-size:10px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;fill:var(--faint)}
+.d-name{font-family:"IBM Plex Sans",sans-serif;font-size:13px;font-weight:600;fill:var(--ink)}
+.d-sub{font-family:"IBM Plex Mono",monospace;font-size:9.5px;fill:var(--slate)}
+.d-note{font-family:"IBM Plex Sans",sans-serif;font-size:10.5px;fill:var(--faint);font-style:italic}
+.box-new{fill:var(--surface);stroke:var(--accent);stroke-width:1.5}
+.box-have{fill:var(--surface-2);stroke:var(--hair-strong);stroke-width:1.5;stroke-dasharray:5 3}
+.box-hold{fill:var(--surface);stroke:var(--caution);stroke-width:1.5}
+.band{fill:var(--surface-2);opacity:.45}
+.flow{stroke:var(--hair-strong);stroke-width:1.5;fill:none}
+.legend-txt{font-family:"IBM Plex Sans",sans-serif;font-size:11px;fill:var(--slate)}
+
+/* ---------- misc blocks ---------- */
+.callout{background:var(--surface-2);border:1px solid var(--hair);border-left:3px solid var(--caution);border-radius:8px;padding:16px 20px;margin:0 0 22px;font-size:.97rem}
+.callout.bad{border-left-color:var(--blocked)}
+.callout.good{border-left-color:var(--adopt)}
+.callout p:last-child{margin-bottom:0}
+.callout strong{font-family:"IBM Plex Sans",sans-serif}
+
+ul.tight{margin:0 0 1.1rem;padding-left:1.15rem}
+ul.tight li{margin-bottom:.42rem}
+ul.tight li::marker{color:var(--faint)}
+
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:18px;margin-bottom:22px}
+.panel{background:var(--surface);border:1px solid var(--hair);border-radius:10px;padding:20px 22px}
+.panel h4{font-size:.98rem;margin-bottom:.5rem}
+.panel ul{margin:0;padding-left:1.1rem;font-size:.94rem}
+.panel li{margin-bottom:.4rem}
+
+/* roadmap — the one real sequence */
+.road{list-style:none;margin:0;padding:0;counter-reset:ph}
+.road li{position:relative;padding:0 0 26px 62px;border-left:1px solid var(--hair);margin-left:16px}
+.road li:last-child{border-left-color:transparent;padding-bottom:0}
+.road li::before{
+  counter-increment:ph;content:"P" counter(ph,decimal);
+  position:absolute;left:-16px;top:-2px;width:33px;height:33px;border-radius:50%;
+  background:var(--surface);border:1.5px solid var(--hair-strong);color:var(--slate);
+  font-family:"IBM Plex Mono",monospace;font-size:.72rem;font-weight:600;
+  display:flex;align-items:center;justify-content:center;
+}
+.road li.now::before{border-color:var(--accent);color:var(--accent)}
+.road h4{margin-bottom:.25rem}
+.road p{font-size:.95rem;color:var(--slate);margin:0}
+
+details{border:1px solid var(--hair);border-radius:9px;background:var(--surface);padding:0;margin-bottom:10px}
+summary{cursor:pointer;padding:13px 18px;font-family:"IBM Plex Sans",sans-serif;font-weight:600;font-size:.93rem;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"›";display:inline-block;margin-right:10px;color:var(--faint);transition:transform .15s}
+details[open] summary::before{transform:rotate(90deg)}
+details .dbody{padding:0 18px 16px;font-size:.94rem;color:var(--slate)}
+details .dbody p:last-child{margin-bottom:0}
+
+footer{border-top:1px solid var(--hair);margin-top:20px;padding:34px 0 60px;color:var(--faint);font-size:.86rem;font-family:"IBM Plex Sans",sans-serif}
+
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media (max-width:640px){
+  body{font-size:16px}
+  .wrap{padding:0 18px}
+  header.top{padding:44px 0 34px;margin-bottom:40px}
+  .ruling{grid-template-columns:1fr;gap:2px 0}
+  .ruling dt{margin-top:8px}
+  .seam-hd,.seam-body,.ruling{padding-left:18px;padding-right:18px}
+}
+</style>
+
+<header class="top">
+  <div class="wrap">
+    <p class="eyebrow">Field scan · September 2026</p>
+    <h1>Three Runtimes, One Substrate</h1>
+    <p class="lede">KARS, ARK and coral-server assessed against the platform now running on the Talos lab — Keycloak issuing, agentgateway enforcing, kagent scoped, two agents speaking A2A. The question is not which is best. It is which of them changes a decision we have already made.</p>
+    <div class="meta">
+      <span>3 candidates</span>
+      <span>1 reject</span>
+      <span>2 patterns to harvest</span>
+      <span>1 bounded spike</span>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+<!-- ============ VERDICT ============ -->
+<section class="col">
+  <p class="eyebrow">The verdict</p>
+  <h2 style="margin-bottom:1rem">One of these is a real question</h2>
+  <p><strong>ARK is the only candidate that could change the build.</strong> It sits at exactly kagent's layer with a near-identical resource model, so swapping it in is a runtime-layer change and not a re-platform — Keycloak, agentgateway, Cilium, ArgoCD and Postgres are untouched, and the A2A shim built in Wave 5 ports across unchanged because A2A is the contract on both sides. It also ships the two things the current build gave up: provider-agnostic model bindings, and evaluation as a first-class resource rather than a phase-1.5 promise.</p>
+  <p>It hinges on one unverified fact. kagent was capped at single-operator by a <code>NoopAuthorizer</code> that permits everything cluster-wide — that finding, not features, closed gate G2. ARK's docs advertise an authentication and authorization model. Nobody has read the code. <strong>If ARK genuinely authorizes per-namespace, the multi-team gate opens; if it is another permit-everything control plane, ARK is a lateral move and the answer is no.</strong> That is a day of reading, and it is the whole decision.</p>
+  <p><strong>KARS is not adoptable but is worth stealing from.</strong> It inverts our chokepoint — instead of one shared gateway at the cluster edge, every agent pod gets its own Rust router, the agent container gets no network and no credentials, and an <code>egress-guard</code> init container writes iptables so the agent cannot route around it. That is a stronger containment story than ours, where agent pods hold the Anthropic key directly by explicit decision. Two of its patterns port to our platform contract without adopting anything. The rest of it is Entra and Foundry gravity we cannot take.</p>
+  <p><strong>coral-server is disqualified on licensing before any technical read.</strong> There is no <code>LICENSE</code> file, GitHub reports no license, and <code>CONTRIBUTING.md</code> requires contributors to assign copyright to the Coral Development Team. Against a stated hard constraint of permissive licensing only, unlicensed is worse than AGPL — the default is all rights reserved.</p>
+</section>
+
+<div class="vgrid">
+  <div class="vcard c">
+    <h4>Spike, time-boxed</h4>
+    <p><span class="big">ARK</span> Apache-2.0, K8s-native, same layer as kagent. One question decides it: real authz, or another NoopAuthorizer.</p>
+  </div>
+  <div class="vcard c">
+    <h4>Harvest, don't adopt</h4>
+    <p><span class="big">KARS</span> The per-pod containment model is better than ours. Take the no-network agent container and the hash-chained audit log; leave the Entra dependency.</p>
+  </div>
+  <div class="vcard b">
+    <h4>Reject</h4>
+    <p><span class="big">coral-server</span> No license, copyright assignment, docker-socket runtime. Fails the licensing constraint and the privilege posture.</p>
+  </div>
+  <div class="vcard a">
+    <h4>Unchanged</h4>
+    <p><span class="big">The substrate</span> None of the three issues identity, and only KARS supplies a network boundary — with iptables, which Cilium already gives us.</p>
+  </div>
+</div>
+
+<!-- ============ BASELINE ============ -->
+<section>
+  <p class="eyebrow">The baseline</p>
+  <h2>What we are actually comparing against</h2>
+  <p class="col">Not the plan — the cluster. As of the Wave 5 notes, this is deployed and healthy: Gateway API CRDs v1.6.1, Keycloak 26.7.2 with the platform realm, agentgateway v1.5.0 with CEL authorization, grafana-mcp 1.3.0 with caller auth, kagent v0.9.12 behind oauth2-proxy, Postgres with three databases, Cilium default-deny across five namespaces. The headline test passed: a reader-role token issued by Keycloak is refused a <code>DELETE /api/agents</code> at the gateway with <code>reason=Authorization</code>.</p>
+
+  <div class="scroller">
+  <table>
+    <thead><tr><th>Layer</th><th>Ours today</th><th>How the candidates treat it</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Identity issuance</td><td>Keycloak, single realm, groups claim unprefixed, <code>aud</code> scoped per client</td><td>None of the three issue identity. ARK and coral consume whatever is in front. KARS assumes Entra Agent ID</td></tr>
+      <tr><td class="k">Authorization chokepoint</td><td>agentgateway CEL policy at the cluster edge, one shared proxy, JWT validated with <code>preserveToken</code></td><td>KARS moves it into every pod. ARK claims a control-plane model, unverified. coral has a static API-key list in <code>config.toml</code></td></tr>
+      <tr><td class="k">Network boundary</td><td>Cilium default-deny, five namespaces, L7 policy on the agent→controller path</td><td>KARS: NetworkPolicy plus iptables egress-guard. ARK and coral: nothing of their own</td></tr>
+      <tr><td class="k">Agent runtime</td><td>kagent v0.9.12 — BYO A2A container plus declarative prompt-and-tools agents</td><td>ARK is a direct substitute. KARS is a different shape entirely. coral is not Kubernetes</td></tr>
+      <tr><td class="k">Model access</td><td>Direct Anthropic key held by the agent pod. LiteLLM removed by decision</td><td>ARK: provider-agnostic model resources. KARS: router brokers tokens, agent holds nothing. coral: LLM proxy module</td></tr>
+      <tr><td class="k">Spend control</td><td><strong>None in-cluster.</strong> Provider-side workspace cap is the only ceiling</td><td>KARS: token budgets in the router. coral: per-agent running budgets in session state. ARK: not evident</td></tr>
+      <tr><td class="k">Evaluation</td><td>Deferred to P1.5 — DeepEval against replay fixtures</td><td>ARK: evaluators as platform resources. KARS: <code>KarsEval</code> CRD. coral: none</td></tr>
+      <tr><td class="k">Audit</td><td>Gateway access log, one line per investigation planned</td><td>KARS: SHA-256 hash-chained JSONL, tamper-evident. The others: ordinary logs</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="tnote">Two rows are the interesting ones. Spend control is the hole we opened deliberately when LiteLLM was removed — <code>byok-inference.md</code> §1 said nothing in open source replaces it, and two of these three projects independently built one. Audit is a hole we have not yet noticed.</p>
+</section>
+
+<!-- ============ RULINGS ============ -->
+<section>
+  <p class="eyebrow">Three rulings</p>
+  <h2>Candidate by candidate</h2>
+  <p class="col">Each is judged on one question: does it change a decision already made? Feature lists do not answer that. A ruling does.</p>
+
+  <!-- ARK -->
+  <article class="seam">
+    <div class="seam-hd">
+      <h3>ARK <span class="mono" style="font-weight:400;color:var(--slate);font-size:.8em">mckinsey/agents-at-scale-ark</span></h3>
+      <span class="pill p-caution">Spike, time-boxed</span>
+      <span class="pill p-neutral">Apache-2.0</span>
+      <span class="pill p-neutral">419★ · 1,191 commits</span>
+    </div>
+    <div class="seam-body">
+      <p>ARK is the same idea as kagent, executed further along. Its CRDs — <code>Agent</code>, <code>Model</code>, <code>Team</code>, <code>Query</code>, <code>Tool</code>, <code>MCPServer</code>, <code>Memory</code>, <code>A2ATask</code>, plus <code>ExecutionEngine</code> and <code>A2AServer</code> in a pre-alpha group — map almost one-to-one onto the resources already in use, which is what makes the swap cheap rather than a migration.</p>
+      <p>Three things it has that our build does not. <strong>Provider-agnostic model resources</strong>, covering OpenAI, Anthropic, Google, Azure and Ollama with no code change — restoring the provider-agnosticism the plan named a hard requirement and that direct-to-Anthropic quietly cost us. <strong>Multi-agent orchestration</strong> in sequential, graph, selector and round-robin strategies — the supervisor job currently deferred to P2 behind LangGraph. <strong>Evaluators as platform resources</strong>, which is the P1.5 eval gate expressed as infrastructure rather than as a CI script we still have to write.</p>
+      <p>The costs are governance and surface. It is McKinsey-owned, not foundation-governed — the same objection raised against Rosso for being IBM-owned, and it applies identically here. kagent's one remaining structural advantage over ARK is that it is in the CNCF Sandbox. The install is also considerably larger than kagent's: an API service, a broker, a dashboard, a landing page, an MCP service, a Kubernetes MCP server, a localhost gateway and an Argo Workflows integration — several of which overlap components already running, and each of which is a thing to either disable or defend. And 331 open issues against 419 stars is a lot of open surface for a project this young.</p>
+    </div>
+    <dl class="ruling">
+      <dt>Ruling</dt><dd class="owner">Spike it — one question, one day, before any adoption talk</dd>
+      <dt>The question</dt><dd>Read the control-plane authorization path in source. Does a namespace-scoped identity get refused another namespace's resources? kagent's <code>NoopAuthorizer</code> is what closed gate G2; if ARK repeats it, ARK is a lateral move and this ends. If it does not, the multi-team self-service gate opens for the first time.</dd>
+      <dt>Why cheap</dt><dd>The Wave 5 A2A shim ports unchanged — BYO agents serve A2A on 8080 under both runtimes. Keycloak, agentgateway, Cilium, ArgoCD and Postgres are untouched. This is a runtime-layer swap, not a re-platform.</dd>
+      <dt>Not yet</dt><dd>Do not spike until the current build's remaining list is closed. An unfinished platform cannot be compared against anything, and the two Agent CRs are what make the comparison concrete.</dd>
+    </dl>
+  </article>
+
+  <!-- KARS -->
+  <article class="seam">
+    <div class="seam-hd">
+      <h3>KARS <span class="mono" style="font-weight:400;color:var(--slate);font-size:.8em">Azure/kars</span></h3>
+      <span class="pill p-caution">Harvest, don't adopt</span>
+      <span class="pill p-neutral">MIT</span>
+      <span class="pill p-neutral">37★ · created Mar 2026</span>
+    </div>
+    <div class="seam-body">
+      <p>KARS is the most interesting security architecture of the three, and the argument it makes is the one our own build notes keep circling. Its thesis: <em>"one hardened sandbox per agent, zero credentials in the agent, every call governed."</em> The agent container runs as UID 1000 with no network of its own; a Rust inference router at UID 1001 holds every credential and brokers every outbound call; an <code>egress-guard</code> init container writes iptables so the agent cannot route around the router; NetworkPolicy is defence-in-depth behind both.</p>
+      <p>That inverts our topology deliberately. We put one shared chokepoint at the cluster edge and hardened the path to it. KARS puts a chokepoint in every pod and treats the edge as secondary. <strong>On one specific point KARS is straightforwardly better than what we run:</strong> the Wave decision to drop LiteLLM means our agent pods hold the Anthropic API key directly, and KARS's entire premise is that the agent process never holds a credential at all. It also ships, as declarative Kubernetes resources, several things sitting on our deferred list — <code>ToolPolicy</code> gates, <code>InferencePolicy</code> with token budgets, <code>KarsEval</code>, <code>EgressApproval</code> for ephemeral exceptions, and a SHA-256 hash-chained audit log that is tamper-evident rather than merely written.</p>
+      <p>What makes it unadoptable is where the identity comes from. The per-sandbox credential is an Entra Agent ID, exchanged by the router via federated OIDC or IMDS; the inline content-safety floor is read off Azure AI Foundry's filter. GitHub Models and Copilot work without Azure, but that is the reduced path, not the designed one. Keycloak is our issuer of record and there is no documented route to put it underneath KARS's brokering. Beyond that: created March 2026 with 37 stars, CRDs at <code>v1alpha1</code> and explicitly unstable between minors, <em>"not an officially supported Microsoft product"</em>, mesh trust defaulting to anonymous tier-0, and several runtime adapters incomplete. A twelve-CRD surface, a Signal-Protocol end-to-end encrypted agent mesh, trust scoring and sub-agent spawn also solve a cross-organisation problem we do not have with two agents on one cluster.</p>
+    </div>
+    <dl class="ruling">
+      <dt>Ruling</dt><dd class="owner">Do not adopt. Lift two patterns into the platform contract</dd>
+      <dt>Steal this</dt><dd><strong>1. The no-network agent container.</strong> Agent gets no egress of its own; a sidecar holds the credential and makes the call; an init container writes iptables so the agent cannot bypass it. Cilium already gives us the outer policy — this closes the inner gap, that a compromised agent process still holds a usable API key.<br><strong>2. The hash-chained audit log.</strong> One JSONL line per governed call, each hashing the previous. Cheap to add, and it converts our audit line from evidence-of-record into evidence-of-tampering.</dd>
+      <dt>Revisit when</dt><dd>We run third-party agent images we did not build — the exact case KARS is designed for and our controls are weakest against. Or if the work port lands on Azure with Entra as the issuer, at which point the identity objection disappears entirely.</dd>
+      <dt>Do not take</dt><dd>The mesh, trust scoring, spawn and handoff. Cross-org agent-to-agent encryption is a problem we do not have, and adopting the CRD surface to get the router would be a re-platform onto a project three months old that Microsoft does not support.</dd>
+    </dl>
+  </article>
+
+  <!-- CORAL -->
+  <article class="seam">
+    <div class="seam-hd">
+      <h3>coral-server <span class="mono" style="font-weight:400;color:var(--slate);font-size:.8em">Coral-Protocol/coral-server</span></h3>
+      <span class="pill p-blocked">Reject</span>
+      <span class="pill p-blocked">No license</span>
+      <span class="pill p-neutral">249★ · Kotlin</span>
+    </div>
+    <div class="seam-body">
+      <p><strong>The licensing finding ends this before the technical read.</strong> There is no <code>LICENSE</code> file in the repository root, GitHub's API reports the license as none, and <code>CONTRIBUTING.md</code> states that contributors <em>"agree to assign your copyright of the contribution to the Coral Development Team when it is accepted."</em> The plan's licensing posture is explicit — MIT, Apache, BSD or PostgreSQL in the core stack, nothing with future risk. An unlicensed repository is not a permissive one; absent a grant, the default is all rights reserved, which is a worse position than the AGPL components already ruled out.</p>
+      <p>Two further findings, recorded so the rejection does not have to be revisited on a technicality. <strong>The tagline is a metaphor.</strong> "Kubernetes for AI agents" does not mean it runs on Kubernetes — it is a Kotlin/JVM server whose primary execution path is a Docker runtime requiring host docker-socket access, and whose own README notes the published image cannot use the executable runtime, so <em>"all agents must use the Docker runtime."</em> Mounting the docker socket is a node-level privilege-escalation primitive; it is the precise opposite of the default-deny, least-privilege posture this platform is organised around. <strong>And it is aimed at a different problem:</strong> a public agent registry and marketplace, cross-framework agent rental, and experimental x402 crypto micropayments. Authentication is a list of static keys in an <code>[auth]</code> block in <code>config.toml</code>.</p>
+      <p>One idea in it is worth keeping. As of v1.4.0 the session model carries running budgets for the session <em>and</em> for each agent within it, with spend caps configurable per agent. That is the second independent project in this scan to build the exact capability we removed with LiteLLM.</p>
+    </div>
+    <dl class="ruling">
+      <dt>Ruling</dt><dd class="owner">Reject. No revisit trigger short of an OSI license</dd>
+      <dt>Reason</dt><dd>Fails the hard licensing constraint outright, and its execution model — host docker socket, static API keys — is incompatible with the privilege posture the platform exists to demonstrate.</dd>
+      <dt>Would reopen if</dt><dd>An OSI-approved license lands <em>and</em> a genuinely Kubernetes-native runtime replaces the docker-socket path. Both, not either. Even then it answers a marketplace question, not an alert-triage one.</dd>
+    </dl>
+  </article>
+</section>
+
+<!-- ============ CROSS-CUTTING ============ -->
+<section>
+  <p class="eyebrow">What the field agrees on</p>
+  <h2>Three findings that outlive the three projects</h2>
+
+  <div class="grid2">
+    <div class="panel">
+      <h4>A2A is the portable contract</h4>
+      <p style="font-size:.94rem;color:var(--slate);margin:0">All three, plus kagent, converge on the same decomposition: a declarative agent resource, a model binding, an MCP tool binding, and A2A between agents. The Wave 5 decision to write an A2A shim for HolmesGPT rather than couple it to kagent's API is validated by the whole field — that shim runs unchanged under ARK, and the same contract is what KARS documents for custom container images. It is the one piece of this build that has no migration cost anywhere.</p>
+    </div>
+    <div class="panel">
+      <h4>Everyone else kept the spend ledger</h4>
+      <p style="font-size:.94rem;color:var(--slate);margin:0">KARS enforces token budgets in the router before a call leaves the pod. coral tracks running budgets per agent in session state. LiteLLM, which we removed, did it with virtual keys. Three independent projects treat per-agent spend control as a platform primitive, and our only ceiling is a provider-side workspace cap that cannot attribute, cannot alert, and cannot stop one agent from consuming another's headroom. The removal was right on its own terms — it deleted a CVSS-9.9 blocker and a Prisma migration — but the gap it left is real and now has three witnesses.</p>
+    </div>
+    <div class="panel">
+      <h4>None of them replace the substrate</h4>
+      <p style="font-size:.94rem;color:var(--slate);margin:0">Not one issues identity — all three consume an IdP that someone else runs. Only KARS supplies a network boundary, and it does so with NetworkPolicy and iptables, which Cilium already provides more expressively. The seam report's "layer both" conclusion survives this scan intact: these are runtime-layer candidates competing with kagent, not platform candidates competing with Keycloak, agentgateway and Cilium.</p>
+    </div>
+    <div class="panel">
+      <h4>Governance is kagent's last advantage</h4>
+      <p style="font-size:.94rem;color:var(--slate);margin:0">kagent is CNCF Sandbox with 7 of 8 maintainers at Solo.io. ARK is McKinsey. KARS is a Microsoft team shipping something Microsoft explicitly does not support. coral requires copyright assignment to a private team. On features ARK is ahead; on the question of who can change the terms, kagent is the only one under foundation governance — and that was already the reason to be wary of Rosso.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ ACTION ============ -->
+<section>
+  <p class="eyebrow">What to do</p>
+  <h2>In order, and not before</h2>
+  <ol class="road">
+    <li class="now">
+      <h4>Close the current build first</h4>
+      <p>The Anthropic key, the <code>write:packages</code> scope and the shim image, the two Agent CRs, then the verification checklist — escalation test from both agent types, egress allowlist test, <code>kubectl auth can-i --list</code> on both ServiceAccounts. None of this scan justifies stopping. The comparison is only meaningful against a platform that has actually answered a question.</p>
+    </li>
+    <li>
+      <h4>Harvest the two KARS patterns into the platform contract</h4>
+      <p>The no-network agent container with a credential-holding sidecar and an <code>egress-guard</code> init container, and the hash-chained audit line. Both belong in the Kustomize base every agent instantiates — the contract described in <code>do-you-need-kagent.md</code> §4 — and neither requires adopting KARS or anything from Azure.</p>
+    </li>
+    <li>
+      <h4>Spike the one ARK question</h4>
+      <p>Read ARK's control-plane authorization in source and answer whether a namespace-scoped identity is refused another namespace's resources. Time-box it to a day. A yes reopens gate G2 and makes ARK a genuine candidate to replace kagent; a no closes the file and kagent stays scoped exactly as it is.</p>
+    </li>
+    <li>
+      <h4>Re-open the spend ledger decision on its own merits</h4>
+      <p>Not by reinstating LiteLLM — the reasons for removing it stand. But three projects treating per-agent budgets as a primitive is enough evidence to decide deliberately whether a provider-side cap is the accepted ceiling or a gap with a name and an owner.</p>
+    </li>
+  </ol>
+</section>
+
+<!-- ============ UNSURE ============ -->
+<section>
+  <p class="eyebrow">What this scan could not verify</p>
+  <h2>Labelled, not asserted</h2>
+  <p class="col">Same discipline as the seams report: anything not confirmed against a primary source is named here rather than stated as fact above.</p>
+
+  <details>
+    <summary>ARK's authorization model — the load-bearing unknown</summary>
+    <div class="dbody"><p>The claim that ARK has an authentication and authorization model comes from a search-result description of its documentation structure, not from reading the docs or the source. No <code>NoopAuthorizer</code>-equivalent was looked for and none was ruled out. This is the single fact the entire ARK ruling depends on, which is why the recommendation is a spike rather than an adoption. Treat the ARK section above as conditional until someone reads the code.</p></div>
+  </details>
+  <details>
+    <summary>ARK's evaluator resource</summary>
+    <div class="dbody"><p>No <code>Evaluator</code> or <code>Evaluation</code> type file was found in <code>ark/api/v1alpha1</code> or <code>v1prealpha1</code>. Evaluators are described as first-class resources in secondary write-ups and in the project's own positioning, so they likely live in a service or a separate group rather than the core API — but the CRD kind was not confirmed. If evaluation is part of why ARK is attractive, verify it exists as a resource and not merely as a hosted service.</p></div>
+  </details>
+  <details>
+    <summary>Whether the A2A shim really is drop-in under ARK</summary>
+    <div class="dbody"><p>Both runtimes document A2A as the contract for externally-built agents, and ARK carries an <code>A2AServer</code> kind in its pre-alpha group. But the shim has only been tested against nine local protocol cases with a stub Holmes, never against either controller. "Ports unchanged" is an inference from two specs agreeing, not an observed result.</p></div>
+  </details>
+  <details>
+    <summary>KARS without Azure</summary>
+    <div class="dbody"><p>The README states GitHub Copilot and GitHub Models work without Azure, and that Foundry is optional for full features. What is not established is how much of the security model survives that path — specifically whether the content-safety floor and the per-sandbox identity brokering, which are the two reasons KARS is interesting, degrade to nothing when Entra and Foundry are absent. The judgement that KARS is unadoptable on identity grounds is sound either way, but the severity is inferred.</p></div>
+  </details>
+  <details>
+    <summary>coral-server's license status</summary>
+    <div class="dbody"><p>Verified three ways — no <code>LICENSE</code> in the repository root listing, GitHub's API returning no license, and the copyright-assignment clause in <code>CONTRIBUTING.md</code>. What was not checked is whether a license is granted elsewhere, such as on <code>coralos.ai</code>, whose documentation site is unreachable from this network. An explicit permissive grant published off-repository would change the finding; a repository with no license file would still be a poor basis for adoption.</p></div>
+  </details>
+  <details>
+    <summary>Activity figures</summary>
+    <div class="dbody"><p>Star, fork, issue and commit counts were read from the GitHub API on 1 September 2026: KARS 37★ / 10 forks / 18 open issues, created 18 March 2026, last push 1 September 2026. ARK 419★ / 99 forks / 331 open issues. coral-server 249★ / 40 forks / 81 open issues, created 21 March 2025, last push 25 August 2026, latest release 1.4.0. These move fast and should be re-checked before any commitment.</p></div>
+  </details>
+</section>
+
+<footer>
+  <div class="col">
+    <p>Companion to <em>Agentic Platform Seams</em> (August 2026) and the six pillar reports under <code>docs/reports/</code>. Assessed against the platform state recorded in <code>PLATFORM-BUILD-NOTES.md</code> as of Wave 5. Claims are grounded in project READMEs, repository contents, changelogs and the GitHub API; anything that could not be reached from a primary source is labelled above rather than asserted.</p>
+  </div>
+</footer>
+
+</div>
