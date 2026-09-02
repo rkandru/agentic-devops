@@ -1,0 +1,509 @@
+<title>Agentic Platform Wiring</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+  :root{
+    --f-display:'Archivo','Helvetica Neue',Helvetica,Arial,sans-serif;
+    --f-sans:'IBM Plex Sans','Segoe UI',system-ui,sans-serif;
+    --f-mono:'IBM Plex Mono',ui-monospace,'SF Mono',Menlo,monospace;
+
+    --ground:#F5F7F5;
+    --surface:#FFFFFF;
+    --surface-2:#EDF1EE;
+    --ink:#182024;
+    --ink-2:#48555A;
+    --ink-3:#7B8A8C;
+    --rule:#D6DEDA;
+    --accent:#0E6E78;
+    --accent-wash:#DDEDEE;
+    --deny:#A93A2B;
+    --deny-wash:#F6E3E0;
+    --ok:#3A6E48;
+    --ok-wash:#E1EDE3;
+    --warn:#8A6212;
+  }
+  @media (prefers-color-scheme:dark){
+    :root:not([data-theme="light"]){
+      --ground:#10161A;
+      --surface:#192126;
+      --surface-2:#1F292E;
+      --ink:#E2E9E7;
+      --ink-2:#A9B7B6;
+      --ink-3:#7C8C8E;
+      --rule:#2C393E;
+      --accent:#45B8C0;
+      --accent-wash:#12333A;
+      --deny:#E0705C;
+      --deny-wash:#3A211D;
+      --ok:#71B383;
+      --ok-wash:#1C3225;
+      --warn:#D6A741;
+    }
+  }
+  :root[data-theme="dark"]{
+    --ground:#10161A;
+    --surface:#192126;
+    --surface-2:#1F292E;
+    --ink:#E2E9E7;
+    --ink-2:#A9B7B6;
+    --ink-3:#7C8C8E;
+    --rule:#2C393E;
+    --accent:#45B8C0;
+    --accent-wash:#12333A;
+    --deny:#E0705C;
+    --deny-wash:#3A211D;
+    --ok:#71B383;
+    --ok-wash:#1C3225;
+    --warn:#D6A741;
+  }
+
+  *{box-sizing:border-box}
+  body{
+    background:var(--ground);
+    color:var(--ink);
+    font-family:var(--f-sans);
+    font-size:16px;
+    line-height:1.62;
+    margin:0;
+    padding:0 24px 96px;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1080px;margin:0 auto}
+  .prose{max-width:68ch}
+
+  header.masthead{padding:64px 0 40px;border-bottom:1px solid var(--rule);margin-bottom:48px}
+  .eyebrow{
+    font-family:var(--f-mono);font-size:11.5px;font-weight:500;letter-spacing:.13em;
+    color:var(--accent);margin:0 0 18px;
+  }
+  h1{
+    font-family:var(--f-display);font-weight:700;font-size:clamp(34px,5.2vw,52px);
+    line-height:1.04;letter-spacing:-.022em;margin:0 0 20px;text-wrap:balance;
+  }
+  .standfirst{font-size:18px;color:var(--ink-2);margin:0;max-width:60ch}
+
+  h2{
+    font-family:var(--f-display);font-weight:600;font-size:26px;letter-spacing:-.012em;
+    margin:0 0 6px;text-wrap:balance;
+  }
+  .sec{margin:0 0 68px}
+  .sec-lede{color:var(--ink-2);margin:0 0 26px;max-width:66ch}
+  h3{font-family:var(--f-display);font-weight:600;font-size:17px;margin:34px 0 8px}
+  p{margin:0 0 16px}
+  code{
+    font-family:var(--f-mono);font-size:.885em;background:var(--surface-2);
+    border:1px solid var(--rule);border-radius:4px;padding:.08em .34em;
+  }
+  strong{font-weight:600}
+  a{color:var(--accent)}
+
+  figure{margin:0 0 14px;background:var(--surface);border:1px solid var(--rule);border-radius:10px;padding:26px 22px 18px;overflow-x:auto}
+  figure svg{display:block;width:100%;min-width:640px;max-width:100%;height:auto}
+  figcaption{
+    margin-top:18px;padding-top:14px;border-top:1px solid var(--rule);
+    font-size:14px;color:var(--ink-2);max-width:74ch;
+  }
+  figcaption b{color:var(--ink);font-weight:600}
+
+  /* diagram primitives */
+  .d-panel{fill:var(--surface-2);stroke:var(--rule);stroke-width:1.25;rx:8}
+  .d-box{fill:var(--surface);stroke:var(--ink-3);stroke-width:1.25;rx:5}
+  .d-box-a{fill:var(--accent-wash);stroke:var(--accent);stroke-width:1.5;rx:5}
+  .d-box-d{fill:var(--deny-wash);stroke:var(--deny);stroke-width:1.5;rx:5}
+  .d-box-o{fill:var(--ok-wash);stroke:var(--ok);stroke-width:1.5;rx:5}
+  .d-ext{fill:none;stroke:var(--ink-3);stroke-width:1.25;stroke-dasharray:5 4;rx:8}
+  .t{fill:var(--ink);font-family:var(--f-sans);font-size:13px;font-weight:500}
+  .tm{fill:var(--ink-2);font-family:var(--f-mono);font-size:11px}
+  .tns{fill:var(--ink-3);font-family:var(--f-mono);font-size:10.5px;font-weight:500;letter-spacing:.09em}
+  .ta{fill:var(--accent);font-family:var(--f-mono);font-size:11px;font-weight:500}
+  .td{fill:var(--deny);font-family:var(--f-mono);font-size:11px;font-weight:500}
+  .to{fill:var(--ok);font-family:var(--f-mono);font-size:11px;font-weight:500}
+  .ln{stroke:var(--ink-3);stroke-width:1.4;fill:none}
+  .ln-a{stroke:var(--accent);stroke-width:2;fill:none}
+  .ln-d{stroke:var(--deny);stroke-width:2;fill:none;stroke-dasharray:6 4}
+  .ln-life{stroke:var(--rule);stroke-width:1.25;fill:none;stroke-dasharray:3 4}
+
+  table{border-collapse:collapse;width:100%;font-size:14.5px;margin:8px 0 20px}
+  th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--rule);vertical-align:top}
+  th{font-family:var(--f-mono);font-size:11px;font-weight:500;letter-spacing:.09em;color:var(--ink-3);text-transform:uppercase}
+  td code{background:none;border:none;padding:0;color:var(--ink-2)}
+
+  .callout{
+    border-left:3px solid var(--accent);background:var(--surface);
+    padding:16px 20px;margin:22px 0;border-radius:0 8px 8px 0;
+  }
+  .callout.warn{border-left-color:var(--deny)}
+  .callout p:last-child{margin-bottom:0}
+  .callout .k{
+    font-family:var(--f-mono);font-size:11px;letter-spacing:.1em;
+    color:var(--accent);display:block;margin-bottom:6px;
+  }
+  .callout.warn .k{color:var(--deny)}
+
+  .legend{display:flex;flex-wrap:wrap;gap:18px;margin:0 0 20px;font-size:13px;color:var(--ink-2)}
+  .legend span{display:flex;align-items:center;gap:8px}
+  .sw{width:26px;height:0;border-top-width:2px;border-top-style:solid;display:inline-block}
+
+  footer{border-top:1px solid var(--rule);padding-top:26px;color:var(--ink-3);font-size:13.5px}
+</style>
+
+<svg width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute">
+  <defs>
+    <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="var(--ink-3)"/>
+    </marker>
+    <marker id="ar-a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="var(--accent)"/>
+    </marker>
+    <marker id="ar-d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="var(--deny)"/>
+    </marker>
+  </defs>
+</svg>
+
+<div class="wrap">
+
+<header class="masthead">
+  <p class="eyebrow">TALOS HOMELAB · AS DEPLOYED 2026-09-01</p>
+  <h1>Agentic Platform Wiring</h1>
+  <p class="standfirst">Five views of one cluster: what runs where, how a request gets in, how a human and an API client each prove who they are — and the one path no gateway can see.</p>
+</header>
+
+<!-- ============ 1 TOPOLOGY ============ -->
+<section class="sec">
+  <h2>1 · What runs where</h2>
+  <p class="sec-lede">Five namespaces on a two-node Talos cluster. One Postgres backs three components; one Keycloak realm issues every identity; everything reaches the model provider directly.</p>
+
+  <figure>
+    <svg viewBox="0 0 940 566" role="img" aria-label="Component topology across five Kubernetes namespaces, showing the shared Postgres, the Keycloak realm, the agentgateway proxy and control plane, the kagent runtime, and the agentic namespace holding Holmes and the Grafana MCP server.">
+      <!-- outside -->
+      <rect class="d-ext" x="24" y="18" width="892" height="54"/>
+      <text class="tns" x="38" y="38">OUTSIDE THE CLUSTER</text>
+      <rect class="d-box" x="300" y="28" width="150" height="34"/>
+      <text class="t" x="375" y="50" text-anchor="middle">Operator laptop</text>
+      <rect class="d-box" x="640" y="28" width="176" height="34"/>
+      <text class="t" x="728" y="50" text-anchor="middle">api.anthropic.com</text>
+
+      <!-- keycloak ns -->
+      <rect class="d-panel" x="24" y="104" width="250" height="128"/>
+      <text class="tns" x="38" y="124">NS · KEYCLOAK</text>
+      <rect class="d-box-a" x="42" y="136" width="214" height="80"/>
+      <text class="t" x="149" y="164" text-anchor="middle">Keycloak 26.7.2</text>
+      <text class="tm" x="149" y="184" text-anchor="middle">realm: platform</text>
+      <text class="tm" x="149" y="201" text-anchor="middle">:8080 · groups + aud claims</text>
+
+      <!-- agentgateway ns -->
+      <rect class="d-panel" x="298" y="104" width="286" height="128"/>
+      <text class="tns" x="312" y="124">NS · AGENTGATEWAY-SYSTEM</text>
+      <rect class="d-box" x="314" y="136" width="122" height="80"/>
+      <text class="t" x="375" y="163" text-anchor="middle">control plane</text>
+      <text class="tm" x="375" y="181" text-anchor="middle">xDS :9978</text>
+      <text class="tm" x="375" y="198" text-anchor="middle">fetches JWKS</text>
+      <rect class="d-box-a" x="450" y="136" width="118" height="80"/>
+      <text class="t" x="509" y="163" text-anchor="middle">proxy</text>
+      <text class="tm" x="509" y="181" text-anchor="middle">Gateway :8080</text>
+      <text class="tm" x="509" y="198" text-anchor="middle">JWT + CEL</text>
+      <line class="ln" x1="436" y1="176" x2="448" y2="176" marker-end="url(#ar)"/>
+
+      <!-- kagent ns -->
+      <rect class="d-panel" x="608" y="104" width="308" height="238"/>
+      <text class="tns" x="622" y="124">NS · KAGENT</text>
+      <rect class="d-box" x="624" y="136" width="132" height="48"/>
+      <text class="t" x="690" y="158" text-anchor="middle">oauth2-proxy</text>
+      <text class="tm" x="690" y="174" text-anchor="middle">:4180</text>
+      <rect class="d-box" x="770" y="136" width="130" height="48"/>
+      <text class="t" x="835" y="158" text-anchor="middle">UI</text>
+      <text class="tm" x="835" y="174" text-anchor="middle">:8080</text>
+      <rect class="d-box-a" x="624" y="200" width="276" height="52"/>
+      <text class="t" x="762" y="222" text-anchor="middle">kagent controller</text>
+      <text class="tm" x="762" y="240" text-anchor="middle">:8083 — mgmt API + A2A + /mcp on ONE listener</text>
+      <rect class="d-box" x="624" y="268" width="132" height="58"/>
+      <text class="t" x="690" y="291" text-anchor="middle">agent pods</text>
+      <text class="tm" x="690" y="309" text-anchor="middle">A2A :8080</text>
+      <rect class="d-box" x="770" y="268" width="130" height="58"/>
+      <text class="t" x="835" y="291" text-anchor="middle">tools</text>
+      <text class="tm" x="835" y="309" text-anchor="middle">:8084</text>
+      <line class="ln" x1="690" y1="184" x2="690" y2="198" marker-end="url(#ar)"/>
+      <line class="ln" x1="762" y1="252" x2="762" y2="266" marker-end="url(#ar)"/>
+
+      <!-- agentic ns -->
+      <rect class="d-panel" x="24" y="392" width="892" height="150"/>
+      <text class="tns" x="38" y="412">NS · AGENTIC</text>
+      <rect class="d-box-o" x="42" y="424" width="230" height="98"/>
+      <text class="t" x="157" y="452" text-anchor="middle">Postgres 17.5</text>
+      <text class="tm" x="157" y="472" text-anchor="middle">databases:</text>
+      <text class="tm" x="157" y="489" text-anchor="middle">keycloak · kagent · litellm</text>
+      <text class="tm" x="157" y="508" text-anchor="middle">:5432</text>
+      <rect class="d-box" x="300" y="424" width="256" height="98"/>
+      <text class="t" x="428" y="452" text-anchor="middle">HolmesGPT</text>
+      <text class="tm" x="428" y="472" text-anchor="middle">:5050 · /api/chat</text>
+      <text class="tm" x="428" y="489" text-anchor="middle">speaks no A2A</text>
+      <text class="td" x="428" y="508" text-anchor="middle">degraded — no model key</text>
+      <rect class="d-box" x="584" y="424" width="240" height="98"/>
+      <text class="t" x="704" y="452" text-anchor="middle">Grafana MCP</text>
+      <text class="tm" x="704" y="472" text-anchor="middle">:8000/mcp · streamable-http</text>
+      <text class="tm" x="704" y="489" text-anchor="middle">read-only, caller token</text>
+      <text class="tm" x="704" y="508" text-anchor="middle">→ Grafana Cloud</text>
+
+      <!-- links -->
+      <path class="ln" d="M149 216 L149 300 L149 422" marker-end="url(#ar)"/>
+      <text class="tm" x="158" y="290">db</text>
+      <path class="ln" d="M624 226 L600 226 L600 360 L200 360 L200 422" marker-end="url(#ar)"/>
+      <text class="tm" x="360" y="354">db</text>
+      <path class="ln-a" d="M314 168 L280 168" marker-end="url(#ar-a)"/>
+      <text class="ta" x="286" y="160">JWKS</text>
+      <path class="ln" d="M690 326 L690 360 L704 360 L704 422" marker-end="url(#ar)"/>
+      <text class="tm" x="712" y="352">MCP tools</text>
+      <path class="ln" d="M656 326 L640 326 L440 326 L440 422" marker-end="url(#ar)"/>
+      <text class="tm" x="450" y="352">A2A shim → /api/chat</text>
+      <path class="ln" d="M568 176 L600 176" marker-end="url(#ar)"/>
+      <path class="ln" d="M770 136 L770 100 L770 72" marker-end="url(#ar)"/>
+      <text class="tm" x="778" y="96">model calls</text>
+      <path class="ln" d="M375 62 L375 102" marker-end="url(#ar)"/>
+      <text class="tm" x="384" y="92">port-forward</text>
+    </svg>
+    <figcaption><b>One Postgres, one realm, one gateway.</b> The shared Postgres carries a database each for Keycloak and kagent (the third is a fossil of the removed LiteLLM proxy — it is the cluster's superuser name). Note the kagent controller: the management API, the A2A proxy and <code>/mcp</code> all share a single listener on <code>:8083</code>, which is why the control in figure 5 has to inspect paths.</figcaption>
+  </figure>
+</section>
+
+<!-- ============ 2 INGRESS ============ -->
+<section class="sec">
+  <h2>2 · How a request gets in</h2>
+  <p class="sec-lede">There is no LoadBalancer and no Ingress controller. Every entry point is a <code>kubectl port-forward</code>, and the local port numbers are load-bearing.</p>
+
+  <figure>
+    <svg viewBox="0 0 940 420" role="img" aria-label="Ingress path: three port-forwards from the operator laptop reach Keycloak, the agentgateway proxy, and oauth2-proxy; the proxy routes by path prefix through HTTPRoutes owned by team namespaces to Keycloak discovery and the kagent management API.">
+      <rect class="d-ext" x="24" y="16" width="892" height="76"/>
+      <text class="tns" x="38" y="36">OPERATOR LAPTOP · localhost</text>
+      <rect class="d-box" x="60" y="46" width="200" height="34"/>
+      <text class="tm" x="160" y="68" text-anchor="middle">:8081 → Keycloak</text>
+      <rect class="d-box-a" x="300" y="46" width="230" height="34"/>
+      <text class="tm" x="415" y="68" text-anchor="middle">:18080 → platform Gateway</text>
+      <rect class="d-box" x="570" y="46" width="220" height="34"/>
+      <text class="tm" x="680" y="68" text-anchor="middle">:8001 → oauth2-proxy</text>
+
+      <!-- gateway -->
+      <rect class="d-box-a" x="300" y="140" width="230" height="60"/>
+      <text class="t" x="415" y="165" text-anchor="middle">agentgateway proxy</text>
+      <text class="tm" x="415" y="184" text-anchor="middle">Gateway "platform" · listener :8080</text>
+      <line class="ln-a" x1="415" y1="80" x2="415" y2="138" marker-end="url(#ar-a)"/>
+
+      <!-- routes band -->
+      <rect class="d-ext" x="120" y="238" width="700" height="72"/>
+      <text class="tns" x="134" y="258">HTTPRoutes — OWNED BY THE TEAM NAMESPACE, ATTACHED TO THE PLATFORM GATEWAY</text>
+      <rect class="d-box" x="150" y="266" width="290" height="34"/>
+      <text class="tm" x="295" y="288" text-anchor="middle">ns keycloak · /realms/platform/.well-known</text>
+      <rect class="d-box" x="480" y="266" width="290" height="34"/>
+      <text class="tm" x="625" y="288" text-anchor="middle">ns kagent · /api/</text>
+
+      <line class="ln-a" x1="380" y1="200" x2="300" y2="264" marker-end="url(#ar-a)"/>
+      <line class="ln-a" x1="450" y1="200" x2="600" y2="264" marker-end="url(#ar-a)"/>
+
+      <!-- backends -->
+      <rect class="d-box" x="150" y="348" width="290" height="46"/>
+      <text class="t" x="295" y="368" text-anchor="middle">Keycloak</text>
+      <text class="tm" x="295" y="386" text-anchor="middle">discovery document only</text>
+      <rect class="d-box" x="480" y="348" width="290" height="46"/>
+      <text class="t" x="625" y="368" text-anchor="middle">kagent controller :8083</text>
+      <text class="tm" x="625" y="386" text-anchor="middle">management API</text>
+      <line class="ln" x1="295" y1="300" x2="295" y2="346" marker-end="url(#ar)"/>
+      <line class="ln" x1="625" y1="300" x2="625" y2="346" marker-end="url(#ar)"/>
+
+      <line class="ln" x1="160" y1="80" x2="230" y2="346" marker-end="url(#ar)"/>
+      <text class="tm" x="120" y="200">direct</text>
+      <line class="ln" x1="680" y1="80" x2="680" y2="120" marker-end="url(#ar)"/>
+      <text class="tm" x="690" y="112">fig 3</text>
+    </svg>
+    <figcaption><b>The platform owns the Gateway; teams own their routes.</b> One shared <code>Gateway</code> lives in <code>agentgateway-system</code>, and each team attaches its own <code>HTTPRoute</code> from its own namespace — the standard Gateway API tenancy split, and the shape that survives the move to a real datacentre unchanged. A path with no matching route is not proxied at all: <code>/admin/master/console/</code> returns 404 rather than reaching Keycloak.</figcaption>
+  </figure>
+
+  <div class="callout warn">
+    <span class="k">THE PORT NUMBERS ARE NOT ARBITRARY</span>
+    <p>Keycloak's issuer, the realm's registered <code>redirect_uri</code>, and oauth2-proxy's <code>login-url</code> are all pinned to <code>localhost:8081</code> and <code>localhost:8001</code>. Forwarding to different local ports breaks login with an issuer or redirect-URI mismatch.</p>
+  </div>
+</section>
+
+<!-- ============ 3 BROWSER AUTH ============ -->
+<section class="sec">
+  <h2>3 · Auth flow — a human at a browser</h2>
+  <p class="sec-lede">oauth2-proxy runs the OIDC code flow and hands kagent an identity. kagent's <code>trusted-proxy</code> mode trusts what arrives; it does not validate anything itself.</p>
+
+  <figure>
+    <svg viewBox="0 0 940 450" role="img" aria-label="Browser login sequence: the browser hits oauth2-proxy, is redirected to Keycloak on localhost 8081, authenticates, returns with a code, oauth2-proxy redeems the code over in-cluster service DNS, then forwards to the kagent UI with an Authorization header.">
+      <!-- lanes -->
+      <rect class="d-box" x="30" y="24" width="150" height="40"/>
+      <text class="t" x="105" y="49" text-anchor="middle">Browser</text>
+      <rect class="d-box" x="250" y="24" width="170" height="40"/>
+      <text class="t" x="335" y="49" text-anchor="middle">oauth2-proxy</text>
+      <rect class="d-box-a" x="490" y="24" width="170" height="40"/>
+      <text class="t" x="575" y="49" text-anchor="middle">Keycloak</text>
+      <rect class="d-box" x="730" y="24" width="170" height="40"/>
+      <text class="t" x="815" y="49" text-anchor="middle">kagent UI</text>
+
+      <line class="ln-life" x1="105" y1="64" x2="105" y2="424"/>
+      <line class="ln-life" x1="335" y1="64" x2="335" y2="424"/>
+      <line class="ln-life" x1="575" y1="64" x2="575" y2="424"/>
+      <line class="ln-life" x1="815" y1="64" x2="815" y2="424"/>
+
+      <line class="ln" x1="105" y1="104" x2="333" y2="104" marker-end="url(#ar)"/>
+      <text class="tm" x="120" y="97">1 · GET / (no session)</text>
+
+      <line class="ln" x1="335" y1="146" x2="107" y2="146" marker-end="url(#ar)"/>
+      <text class="tm" x="120" y="139">2 · 403 sign-in page</text>
+
+      <line class="ln-a" x1="105" y1="192" x2="573" y2="192" marker-end="url(#ar-a)"/>
+      <text class="ta" x="120" y="185">3 · browser follows login-url → localhost:8081/…/auth</text>
+
+      <line class="ln-a" x1="575" y1="234" x2="107" y2="234" marker-end="url(#ar-a)"/>
+      <text class="ta" x="120" y="227">4 · user authenticates → 302 back with ?code=…</text>
+
+      <line class="ln" x1="105" y1="276" x2="333" y2="276" marker-end="url(#ar)"/>
+      <text class="tm" x="120" y="269">5 · GET /oauth2/callback?code=…</text>
+
+      <line class="ln-a" x1="335" y1="318" x2="573" y2="318" marker-end="url(#ar-a)"/>
+      <text class="ta" x="344" y="311">6 · redeem code — IN-CLUSTER Service DNS, not localhost</text>
+
+      <line class="ln" x1="575" y1="358" x2="337" y2="358" marker-end="url(#ar)"/>
+      <text class="tm" x="344" y="351">7 · id_token + access_token</text>
+
+      <line class="ln" x1="335" y1="400" x2="813" y2="400" marker-end="url(#ar)"/>
+      <text class="tm" x="344" y="393">8 · proxy upstream, Authorization header injected</text>
+    </svg>
+    <figcaption><b>Steps 3 and 6 go to the same Keycloak by two different addresses.</b> The browser must reach it at <code>localhost:8081</code>; the pod must reach it at Service DNS. OIDC discovery cannot express that — it takes every endpoint from the issuer's well-known document — so discovery is disabled and each URL is pinned on the side that has to reach it.</figcaption>
+  </figure>
+
+  <table>
+    <tr><th>setting</th><th>value</th><th>reachable by</th></tr>
+    <tr><td><code>login-url</code></td><td><code>localhost:8081/…/auth</code></td><td>the browser</td></tr>
+    <tr><td><code>redeem-url</code></td><td><code>keycloak-keycloakx-http.keycloak.svc</code></td><td>the pod</td></tr>
+    <tr><td><code>oidc-jwks-url</code></td><td><code>keycloak-keycloakx-http.keycloak.svc</code></td><td>the pod</td></tr>
+    <tr><td><code>oidc-issuer-url</code></td><td><code>localhost:8081/realms/platform</code></td><td>nothing — only compared against <code>iss</code></td></tr>
+  </table>
+</section>
+
+<!-- ============ 4 API AUTH ============ -->
+<section class="sec">
+  <h2>4 · Auth flow — an API client with a token</h2>
+  <p class="sec-lede">This is where authorization actually happens. kagent's open-source authorizer permits everything it is asked; the gateway is what draws the line.</p>
+
+  <figure>
+    <svg viewBox="0 0 940 476" role="img" aria-label="API authorization sequence: the gateway validates a Keycloak JWT using keys its control plane fetched over xDS, evaluates CEL rules against the groups claim, denies Bob's DELETE with 403, and forwards Alice's request with the token preserved.">
+      <rect class="d-box" x="30" y="24" width="146" height="40"/>
+      <text class="t" x="103" y="49" text-anchor="middle">API client</text>
+      <rect class="d-box-a" x="246" y="24" width="180" height="40"/>
+      <text class="t" x="336" y="49" text-anchor="middle">gateway proxy</text>
+      <rect class="d-box" x="496" y="24" width="180" height="40"/>
+      <text class="t" x="586" y="49" text-anchor="middle">gateway control plane</text>
+      <rect class="d-box" x="746" y="24" width="160" height="40"/>
+      <text class="t" x="826" y="49" text-anchor="middle">Keycloak</text>
+
+      <line class="ln-life" x1="103" y1="64" x2="103" y2="450"/>
+      <line class="ln-life" x1="336" y1="64" x2="336" y2="450"/>
+      <line class="ln-life" x1="586" y1="64" x2="586" y2="450"/>
+      <line class="ln-life" x1="826" y1="64" x2="826" y2="450"/>
+
+      <text class="tns" x="30" y="94">KEY DISTRIBUTION — HAPPENS ONCE, AHEAD OF ANY REQUEST</text>
+      <line class="ln-a" x1="586" y1="118" x2="824" y2="118" marker-end="url(#ar-a)"/>
+      <text class="ta" x="596" y="111">A · control plane fetches JWKS over Service DNS</text>
+      <line class="ln-a" x1="586" y1="152" x2="338" y2="152" marker-end="url(#ar-a)"/>
+      <text class="ta" x="348" y="145">B · keys pushed to the proxy over xDS :9978</text>
+
+      <line class="ln" x1="30" y1="176" x2="906" y2="176" stroke="var(--rule)"/>
+
+      <text class="tns" x="30" y="206">PER REQUEST</text>
+      <line class="ln" x1="103" y1="234" x2="334" y2="234" marker-end="url(#ar)"/>
+      <text class="tm" x="113" y="227">1 · DELETE /api/agents/… + Bearer JWT (bob)</text>
+
+      <rect class="d-box" x="240" y="252" width="192" height="50"/>
+      <text class="tm" x="336" y="272" text-anchor="middle">verify signature vs cached keys</text>
+      <text class="tm" x="336" y="290" text-anchor="middle">check iss + aud</text>
+
+      <rect class="d-box-d" x="240" y="316" width="192" height="66"/>
+      <text class="tm" x="336" y="336" text-anchor="middle">CEL, allow-list semantics:</text>
+      <text class="tm" x="336" y="353" text-anchor="middle">admin → any method</text>
+      <text class="tm" x="336" y="370" text-anchor="middle">reader → GET only</text>
+
+      <line class="ln-d" x1="334" y1="404" x2="105" y2="404" marker-end="url(#ar-d)"/>
+      <text class="td" x="113" y="397">2 · 403 — no rule matches. Never reaches kagent.</text>
+
+      <line class="ln" x1="103" y1="444" x2="334" y2="444" marker-end="url(#ar)"/>
+      <text class="to" x="113" y="437">3 · same call as alice (admin) → allowed, token forwarded intact</text>
+    </svg>
+    <figcaption><b>The gateway fetches keys in its control plane, not its data plane.</b> That is easy to miss and produces a badly misleading failure: if the control plane cannot reach Keycloak, the proxy has an empty key set and rejects every valid token with <em>"token uses the unknown key"</em> — which reads like a wrong issuer, not a blocked network path. The real error appears only in the control plane's log.</figcaption>
+  </figure>
+
+  <div class="callout">
+    <span class="k">WHY THIS LAYER EXISTS AT ALL</span>
+    <p>kagent's OSS authorizer is <code>NoopAuthorizer</code>, whose check returns success unconditionally in every auth mode. On kagent alone, an authenticated reader can delete a production agent. agentgateway's CEL rules apply to plain HTTP routes — not only MCP — so the check kagent cannot perform is performed in front of it, against Keycloak claims. Verified: <strong>bob authenticates successfully and is still refused the mutation.</strong></p>
+  </div>
+</section>
+
+<!-- ============ 5 NS vs EW ============ -->
+<section class="sec">
+  <h2>5 · The path no gateway can see</h2>
+  <p class="sec-lede">Everything above is north–south traffic: it goes <em>through</em> the gateway. The escalation risk is east–west, and it never touches the gateway at all.</p>
+
+  <div class="legend">
+    <span><i class="sw" style="border-color:var(--accent)"></i> north–south · gateway-policed</span>
+    <span><i class="sw" style="border-color:var(--deny);border-top-style:dashed"></i> east–west · gateway blind</span>
+  </div>
+
+  <figure>
+    <svg viewBox="0 0 940 400" role="img" aria-label="North-south versus east-west: a human's request traverses the gateway and is authorized by CEL, while an agent pod calls the kagent controller directly using KAGENT_URL, bypassing the gateway entirely and reaching an API that authorizes nothing.">
+      <rect class="d-box" x="30" y="150" width="150" height="56"/>
+      <text class="t" x="105" y="173" text-anchor="middle">Human / API</text>
+      <text class="tm" x="105" y="191" text-anchor="middle">outside the cluster</text>
+
+      <rect class="d-box-a" x="256" y="150" width="176" height="56"/>
+      <text class="t" x="344" y="173" text-anchor="middle">agentgateway</text>
+      <text class="tm" x="344" y="191" text-anchor="middle">JWT + CEL authz</text>
+
+      <rect class="d-box" x="530" y="140" width="230" height="76"/>
+      <text class="t" x="645" y="166" text-anchor="middle">kagent controller :8083</text>
+      <text class="tm" x="645" y="185" text-anchor="middle">mgmt API · A2A · /mcp</text>
+      <text class="td" x="645" y="203" text-anchor="middle">authorizes nothing</text>
+
+      <line class="ln-a" x1="180" y1="178" x2="254" y2="178" marker-end="url(#ar-a)"/>
+      <line class="ln-a" x1="432" y1="178" x2="528" y2="178" marker-end="url(#ar-a)"/>
+      <text class="ta" x="440" y="170">authorized</text>
+
+      <!-- agent pod -->
+      <rect class="d-box" x="530" y="308" width="230" height="62"/>
+      <text class="t" x="645" y="332" text-anchor="middle">agent pod (BYO container)</text>
+      <text class="tm" x="645" y="351" text-anchor="middle">holds KAGENT_URL + network reach</text>
+
+      <path class="ln-d" d="M645 306 L645 220" marker-end="url(#ar-d)"/>
+      <text class="td" x="656" y="266">POST /api/agents</text>
+      <text class="td" x="656" y="283">never sees the gateway</text>
+
+      <!-- L7 policy -->
+      <rect class="d-box-o" x="800" y="236" width="118" height="80"/>
+      <text class="tm" x="859" y="260" text-anchor="middle">L7 Cilium</text>
+      <text class="tm" x="859" y="277" text-anchor="middle">policy</text>
+      <text class="to" x="859" y="298" text-anchor="middle">allows only</text>
+      <text class="to" x="859" y="313" text-anchor="middle">/api/a2a/* /mcp</text>
+      <path class="ln" d="M798 276 L680 276" marker-end="url(#ar)"/>
+
+      <text class="tns" x="30" y="60">WHY A NORTH–SOUTH GATEWAY CANNOT COVER THIS</text>
+      <text class="tm" x="30" y="88">The agent connects straight to the controller's Service — pod to pod.</text>
+      <text class="tm" x="30" y="108">No ingress hop exists for a gateway policy to attach to.</text>
+      <text class="tm" x="30" y="128">Only a network policy sits on that path, and it must inspect paths (L7),</text>
+      <text class="tm" x="30" y="148">because management and A2A share one port.</text>
+    </svg>
+    <figcaption><b>Two controls, two different paths — neither is redundant.</b> A declarative agent needs both a prompt injection and an HTTP-capable tool to attempt this. A bring-your-own container needs neither: it is arbitrary code that can simply call the API on startup. Withholding tools is therefore a real mitigation for one agent type and no mitigation at all for the other, which is why the network policy — not tool restriction — is the platform's control.</figcaption>
+  </figure>
+
+  <table>
+    <tr><th>path</th><th>direction</th><th>control</th></tr>
+    <tr><td>human → <code>/api/agents</code></td><td>north–south</td><td>agentgateway CEL + Keycloak JWT</td></tr>
+    <tr><td>agent pod → <code>:8083</code></td><td>east–west</td><td>L7 <code>CiliumNetworkPolicy</code></td></tr>
+    <tr><td><code>kubectl apply</code> an Agent CRD</td><td>neither</td><td>Kubernetes RBAC + admission control</td></tr>
+  </table>
+</section>
+
+<footer>
+  <p>Drawn from the cluster as deployed on 2026-09-01. Step-by-step build record, including every challenge and its resolution, in <code>docs/PLATFORM-BUILD-NOTES.md</code>.</p>
+</footer>
+
+</div>
