@@ -1,0 +1,467 @@
+<title>The Governed Toolbelt</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,600&display=swap">
+
+<style>
+:root{
+  --bg:#FBFCFD; --surface:#FFFFFF; --surface-2:#F4F7F9;
+  --ink:#111820; --slate:#5A6672; --faint:#8A96A1;
+  --hair:#E3E8ED; --hair-strong:#CFD8E0;
+  --accent:#1F5FA8; --accent-soft:#EAF1FA;
+  --adopt:#1B7F5A; --adopt-soft:#E6F4EE;
+  --caution:#B5761F; --caution-soft:#FBF1E2;
+  --blocked:#B4453C; --blocked-soft:#FBEDEC;
+  --shadow:0 1px 2px rgba(17,24,32,.04),0 8px 24px rgba(17,24,32,.05);
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#0E1216; --surface:#151B21; --surface-2:#1A2229;
+    --ink:#E6EBEF; --slate:#9DAAB5; --faint:#75828D;
+    --hair:#232C34; --hair-strong:#33404A;
+    --accent:#6BA5E7; --accent-soft:#16283C;
+    --adopt:#4DBE8E; --adopt-soft:#13291F;
+    --caution:#E0A44C; --caution-soft:#2C2214;
+    --blocked:#E8756A; --blocked-soft:#2E1917;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.35);
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0E1216; --surface:#151B21; --surface-2:#1A2229;
+  --ink:#E6EBEF; --slate:#9DAAB5; --faint:#75828D;
+  --hair:#232C34; --hair-strong:#33404A;
+  --accent:#6BA5E7; --accent-soft:#16283C;
+  --adopt:#4DBE8E; --adopt-soft:#13291F;
+  --caution:#E0A44C; --caution-soft:#2C2214;
+  --blocked:#E8756A; --blocked-soft:#2E1917;
+  --shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.35);
+}
+
+*{box-sizing:border-box}
+body{
+  margin:0; background:var(--bg); color:var(--ink);
+  font-family:"Source Serif 4",Georgia,serif;
+  font-size:17px; line-height:1.65;
+  -webkit-font-smoothing:antialiased;
+}
+.wrap{max-width:1180px;margin:0 auto;padding:0 28px}
+.col{max-width:68ch}
+
+h1,h2,h3,h4,.ui{font-family:"IBM Plex Sans",system-ui,-apple-system,sans-serif}
+h1{font-size:clamp(2.1rem,4.6vw,3.15rem);line-height:1.05;letter-spacing:-.028em;font-weight:600;margin:0;text-wrap:balance}
+h2{font-size:clamp(1.5rem,2.6vw,1.95rem);line-height:1.15;letter-spacing:-.02em;font-weight:600;margin:0 0 .5rem;text-wrap:balance}
+h3{font-size:1.18rem;line-height:1.25;letter-spacing:-.012em;font-weight:600;margin:0 0 .35rem;text-wrap:balance}
+h4{font-size:.95rem;font-weight:600;margin:0 0 .3rem;letter-spacing:-.005em}
+p{margin:0 0 1.05rem}
+a{color:var(--accent);text-decoration:none;border-bottom:1px solid color-mix(in srgb,var(--accent) 30%,transparent)}
+a:hover{border-bottom-color:var(--accent)}
+a:focus-visible,summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:3px}
+strong{font-weight:600}
+code,.mono{font-family:"IBM Plex Mono",ui-monospace,monospace;font-size:.855em;font-variant-numeric:tabular-nums}
+code{background:var(--surface-2);border:1px solid var(--hair);border-radius:4px;padding:.08em .34em;white-space:nowrap}
+
+.eyebrow{font-family:"IBM Plex Sans",sans-serif;font-size:.7rem;font-weight:600;letter-spacing:.13em;text-transform:uppercase;color:var(--faint);margin:0 0 .7rem}
+
+/* ---------- masthead ---------- */
+header.top{border-bottom:1px solid var(--hair);padding:64px 0 46px;margin-bottom:56px;background:var(--surface)}
+.lede{font-size:1.16rem;color:var(--slate);margin-top:1.4rem;max-width:60ch}
+.meta{display:flex;flex-wrap:wrap;gap:8px;margin-top:26px}
+.meta span{font-family:"IBM Plex Mono",monospace;font-size:.72rem;color:var(--slate);background:var(--surface-2);border:1px solid var(--hair);border-radius:100px;padding:5px 12px}
+
+/* ---------- sections ---------- */
+section{margin-bottom:76px;scroll-margin-top:20px}
+.sec-head{border-top:2px solid var(--ink);padding-top:14px;margin-bottom:26px}
+
+/* ---------- verdict ---------- */
+.verdict{background:var(--surface);border:1px solid var(--hair);border-radius:12px;padding:30px 32px;box-shadow:var(--shadow)}
+.verdict p:last-child{margin-bottom:0}
+.vgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(232px,1fr));gap:14px;margin-top:26px}
+.vcard{background:var(--surface);border:1px solid var(--hair);border-left:3px solid var(--hair-strong);border-radius:8px;padding:16px 18px}
+.vcard.a{border-left-color:var(--adopt)}
+.vcard.c{border-left-color:var(--caution)}
+.vcard.b{border-left-color:var(--blocked)}
+.vcard h4{font-size:.83rem;text-transform:uppercase;letter-spacing:.06em;color:var(--faint)}
+.vcard p{font-size:.95rem;margin:0;color:var(--slate);line-height:1.55}
+.vcard .big{font-family:"IBM Plex Sans",sans-serif;font-size:1.05rem;font-weight:600;color:var(--ink);display:block;margin-bottom:.3rem;line-height:1.3}
+
+/* ---------- pills ---------- */
+.pill{display:inline-block;font-family:"IBM Plex Sans",sans-serif;font-size:.68rem;font-weight:600;letter-spacing:.05em;text-transform:uppercase;padding:3px 9px;border-radius:100px;border:1px solid;white-space:nowrap;vertical-align:middle}
+.p-adopt{color:var(--adopt);background:var(--adopt-soft);border-color:color-mix(in srgb,var(--adopt) 32%,transparent)}
+.p-caution{color:var(--caution);background:var(--caution-soft);border-color:color-mix(in srgb,var(--caution) 32%,transparent)}
+.p-blocked{color:var(--blocked);background:var(--blocked-soft);border-color:color-mix(in srgb,var(--blocked) 32%,transparent)}
+.p-neutral{color:var(--slate);background:var(--surface-2);border-color:var(--hair-strong)}
+
+/* ---------- seam rulings ---------- */
+.seam{background:var(--surface);border:1px solid var(--hair);border-radius:12px;margin-bottom:22px;overflow:hidden;box-shadow:var(--shadow)}
+.seam-hd{display:flex;flex-wrap:wrap;align-items:baseline;gap:12px;padding:20px 26px 0}
+.seam-hd h3{margin:0;flex:1 1 320px}
+.seam-body{padding:12px 26px 8px}
+.seam-body>p{max-width:72ch}
+.ruling{background:var(--accent-soft);border-top:1px solid var(--hair);padding:18px 26px;display:grid;grid-template-columns:auto 1fr;gap:6px 16px;align-items:baseline}
+.ruling dt{font-family:"IBM Plex Sans",sans-serif;font-size:.68rem;font-weight:600;letter-spacing:.09em;text-transform:uppercase;color:var(--faint)}
+.ruling dd{margin:0;font-size:.97rem;line-height:1.55}
+.ruling dd.owner{font-family:"IBM Plex Sans",sans-serif;font-weight:600;color:var(--ink)}
+
+/* ---------- tables ---------- */
+.scroller{overflow-x:auto;border:1px solid var(--hair);border-radius:10px;background:var(--surface);margin:0 0 12px;-webkit-overflow-scrolling:touch}
+table{border-collapse:collapse;width:100%;min-width:660px;font-family:"IBM Plex Sans",sans-serif;font-size:.87rem}
+th,td{text-align:left;padding:11px 15px;border-bottom:1px solid var(--hair);vertical-align:top;line-height:1.45}
+thead th{background:var(--surface-2);font-size:.72rem;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--slate);position:sticky;top:0;white-space:nowrap}
+tbody tr:last-child td{border-bottom:none}
+tbody tr:hover{background:var(--surface-2)}
+td.num,th.num{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.k{font-weight:600;color:var(--ink);white-space:nowrap}
+.tnote{font-size:.83rem;color:var(--faint);font-family:"IBM Plex Sans",sans-serif;margin:0 0 32px;max-width:78ch}
+
+/* ---------- diagram ---------- */
+figure{margin:0 0 14px}
+.diagram{background:var(--surface);border:1px solid var(--hair);border-radius:12px;padding:22px;overflow-x:auto;box-shadow:var(--shadow)}
+.diagram svg{display:block;min-width:820px;width:100%;height:auto}
+.d-label{font-family:"IBM Plex Sans",sans-serif;font-size:10px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;fill:var(--faint)}
+.d-name{font-family:"IBM Plex Sans",sans-serif;font-size:13px;font-weight:600;fill:var(--ink)}
+.d-sub{font-family:"IBM Plex Mono",monospace;font-size:9.5px;fill:var(--slate)}
+.d-note{font-family:"IBM Plex Sans",sans-serif;font-size:10.5px;fill:var(--faint);font-style:italic}
+.box-new{fill:var(--surface);stroke:var(--accent);stroke-width:1.5}
+.box-have{fill:var(--surface-2);stroke:var(--hair-strong);stroke-width:1.5;stroke-dasharray:5 3}
+.box-hold{fill:var(--surface);stroke:var(--caution);stroke-width:1.5}
+.band{fill:var(--surface-2);opacity:.45}
+.flow{stroke:var(--hair-strong);stroke-width:1.5;fill:none}
+.legend-txt{font-family:"IBM Plex Sans",sans-serif;font-size:11px;fill:var(--slate)}
+
+/* ---------- misc blocks ---------- */
+.callout{background:var(--surface-2);border:1px solid var(--hair);border-left:3px solid var(--caution);border-radius:8px;padding:16px 20px;margin:0 0 22px;font-size:.97rem}
+.callout.bad{border-left-color:var(--blocked)}
+.callout.good{border-left-color:var(--adopt)}
+.callout p:last-child{margin-bottom:0}
+.callout strong{font-family:"IBM Plex Sans",sans-serif}
+
+ul.tight{margin:0 0 1.1rem;padding-left:1.15rem}
+ul.tight li{margin-bottom:.42rem}
+ul.tight li::marker{color:var(--faint)}
+
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:18px;margin-bottom:22px}
+.panel{background:var(--surface);border:1px solid var(--hair);border-radius:10px;padding:20px 22px}
+.panel h4{font-size:.98rem;margin-bottom:.5rem}
+.panel ul{margin:0;padding-left:1.1rem;font-size:.94rem}
+.panel li{margin-bottom:.4rem}
+
+/* roadmap — the one real sequence */
+.road{list-style:none;margin:0;padding:0;counter-reset:ph}
+.road li{position:relative;padding:0 0 26px 62px;border-left:1px solid var(--hair);margin-left:16px}
+.road li:last-child{border-left-color:transparent;padding-bottom:0}
+.road li::before{
+  counter-increment:ph;content:"P" counter(ph,decimal);
+  position:absolute;left:-16px;top:-2px;width:33px;height:33px;border-radius:50%;
+  background:var(--surface);border:1.5px solid var(--hair-strong);color:var(--slate);
+  font-family:"IBM Plex Mono",monospace;font-size:.72rem;font-weight:600;
+  display:flex;align-items:center;justify-content:center;
+}
+.road li.now::before{border-color:var(--accent);color:var(--accent)}
+.road h4{margin-bottom:.25rem}
+.road p{font-size:.95rem;color:var(--slate);margin:0}
+
+details{border:1px solid var(--hair);border-radius:9px;background:var(--surface);padding:0;margin-bottom:10px}
+summary{cursor:pointer;padding:13px 18px;font-family:"IBM Plex Sans",sans-serif;font-weight:600;font-size:.93rem;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::before{content:"›";display:inline-block;margin-right:10px;color:var(--faint);transition:transform .15s}
+details[open] summary::before{transform:rotate(90deg)}
+details .dbody{padding:0 18px 16px;font-size:.94rem;color:var(--slate)}
+details .dbody p:last-child{margin-bottom:0}
+
+footer{border-top:1px solid var(--hair);margin-top:20px;padding:34px 0 60px;color:var(--faint);font-size:.86rem;font-family:"IBM Plex Sans",sans-serif}
+
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media (max-width:640px){
+  body{font-size:16px}
+  .wrap{padding:0 18px}
+  header.top{padding:44px 0 34px;margin-bottom:40px}
+  .ruling{grid-template-columns:1fr;gap:2px 0}
+  .ruling dt{margin-top:8px}
+  .seam-hd,.seam-body,.ruling{padding-left:18px;padding-right:18px}
+}
+</style>
+
+<header class="top">
+  <div class="wrap">
+    <p class="eyebrow">MVP definition · September 2026</p>
+    <h1>The Governed Toolbelt</h1>
+    <p class="lede">The product is kagent's default tool value — Kubernetes, Prometheus, Grafana, Helm, Argo — delivered through Keycloak, agentgateway and real observability. Yesterday's tool inventory found that the default toolset is also the thing to turn off. This defines the MVP that resolves that, now that memory is no longer the constraint.</p>
+    <div class="meta">
+      <span>5 recommendations reversed</span>
+      <span>1 that stands</span>
+      <span>2 gaps that gate it</span>
+      <span>~3.6 Gi, and it no longer decides</span>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+
+<!-- ============ THESIS ============ -->
+<section class="col">
+  <p class="eyebrow">The thesis</p>
+  <h2 style="margin-bottom:1rem">Keep the capability, drop the catalogue</h2>
+  <p>The product you described and the security finding in the 2 September commit are the same object seen from two sides. The 124 tools kagent enables by default — 58 Cilium, 22 Kubernetes, 13 Istio, 10 Kubescape, 8 Argo, 6 Helm, 5 Prometheus — are exactly the value you want to ship. They are also why <code>minimal-stack.md</code> says turn them off: 40 of the 124 mutate state, one of them is <code>shell</code>, and one of them is <code>cilium_delete_policy_rules</code>, which deletes the network policies this platform relies on as its only east–west control.</p>
+  <p><strong>The MVP resolves that by separating capability from catalogue.</strong> Ship the read paths an SRE agent actually uses, from MCP servers the platform owns and versions, reached over a path where per-tool authorization applies. That is a smaller tool list than kagent's, a much smaller blast radius, and — because agentgateway's CEL rules can key on who is asking — the first arrangement in this build where "which agent may call which tool" is a property rather than an intention.</p>
+  <p>Everything else in the minimal-stack report was a sizing argument, and sizing arguments end when the cluster grows. Five of its six recommendations reverse. One does not.</p>
+  <p><strong>Two gaps gate the whole thing, and both are visible in the manifests rather than in the analysis.</strong> The agent-to-tool path does not traverse agentgateway today, and no agent has an identity for a CEL rule to name. Until both close, per-tool authorization is a design intent that nothing enforces.</p>
+</section>
+
+<div class="vgrid">
+  <div class="vcard a">
+    <h4>The product</h4>
+    <p><span class="big">Curated tools, governed</span> Read-only MCP servers the platform owns, routed through agentgateway, each agent holding its own Keycloak identity.</p>
+  </div>
+  <div class="vcard c">
+    <h4>Reverses on a bigger cluster</h4>
+    <p><span class="big">Five of six</span> UI, oauth2-proxy, kmcp, Keycloak-vs-Dex, and deferred Tempo were all memory arguments. All five flip.</p>
+  </div>
+  <div class="vcard b">
+    <h4>Stands regardless</h4>
+    <p><span class="big">kagent-tools off</span> A security finding, not a sizing one. It ships <code>shell</code>, and a tool that deletes the L7 policy containing it.</p>
+  </div>
+  <div class="vcard c">
+    <h4>Gates the MVP</h4>
+    <p><span class="big">Two open gaps</span> No HTTPRoute puts a tool call through the gateway, and the realm has no per-agent client.</p>
+  </div>
+</div>
+
+<!-- ============ REVERSALS ============ -->
+<section>
+  <p class="eyebrow">What a bigger cluster changes</p>
+  <h2>Every recommendation in the report, re-answered</h2>
+  <p class="col">The 2 September analysis measured a 4.5 GiB lab and reasoned toward a 1.8 Gi floor. With that constraint removed, each recommendation has to be re-decided on its own merits — because "it costs 128 Mi" was doing most of the work in five of six cases.</p>
+
+  <div class="scroller">
+  <table>
+    <thead><tr><th>Report recommendation</th><th>Reason given</th><th>MVP answer</th></tr></thead>
+    <tbody>
+      <tr><td class="k"><code>kagent-tools.enabled: false</code></td><td>Security <em>and</em> 128 Mi — ships <code>shell</code> plus 39 other mutating tools</td><td><strong>Stands.</strong> The only recommendation whose argument never mentioned memory. See below</td></tr>
+      <tr><td class="k"><code>ui.replicas: 0</code></td><td>128 Mi, and the platform could be API-driven</td><td><strong>Reversed — keep the UI.</strong> <code>do-you-need-kagent.md</code> §5 lists it as one of kagent's few genuinely irreplaceable pieces, and a product needs a surface a human can look at</td></tr>
+      <tr><td class="k"><code>oauth2-proxy.enabled: false</code></td><td>64 Mi, exists only to front the UI</td><td><strong>Reversed.</strong> It follows the UI. Already built and verified in Wave 5; turning it off would strand that work</td></tr>
+      <tr><td class="k"><code>kmcp.enabled: false</code></td><td>64 Mi, unused — <code>RemoteMCPServer</code> is core</td><td><strong>Reversed, and put to work.</strong> <code>MCPServer</code> CRDs are how the curated tool servers get lifecycle-managed in-cluster instead of hand-rolled Deployments</td></tr>
+      <tr><td class="k">Dex instead of Keycloak</td><td>Keycloak is 1,280 Mi — 72% of the 1.8 Gi floor</td><td><strong>Reversed — Keycloak stays, unarguably.</strong> Dex has no user store, no groups, and no RFC 8693 token exchange. The entire authorization design reads from Keycloak, and per-agent identity needs service-account clients Dex cannot issue</td></tr>
+      <tr><td class="k">Tempo deferred</td><td>512 Mi plus a PVC; keeps the build finishable</td><td><strong>Reversed — deploy it.</strong> This is the recommendation whose reversal matters most, and §5 explains why</td></tr>
+      <tr><td class="k"><code>querydoc.enabled: false</code></td><td>64 Mi, unused</td><td>Unchanged — still unused. Off because nothing needs it, not because it is expensive</td></tr>
+      <tr><td class="k">Ten sample agents off</td><td>Ten Deployments that starved the node</td><td>Unchanged — still off. They obscure the two-agent comparison and carry precisely the broad toolsets this MVP is removing</td></tr>
+      <tr><td class="k">Bundled grafana-mcp off</td><td>Chart default duplicates our own</td><td>Unchanged. We run our own with caller auth, inside the cluster where policy can reach it</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="tnote">The pattern is worth naming: on a constrained cluster, "disable it" and "it is not needed" produce the same YAML and are easy to confuse. Five of these were the first argument wearing the second's clothes.</p>
+</section>
+
+<!-- ============ THE ONE THAT STANDS ============ -->
+<section>
+  <p class="eyebrow">The one that stands</p>
+  <h2>Why <code>kagent-tools</code> stays off on any cluster</h2>
+  <p class="col">This is the recommendation the MVP has to absorb rather than reverse, because the product idea points straight at it. Four of the default tools make the argument on their own:</p>
+
+  <div class="scroller">
+  <table>
+    <thead><tr><th>Tool</th><th>What it does</th><th>Why it ends the discussion</th></tr></thead>
+    <tbody>
+      <tr><td class="k"><code>shell</code></td><td>Execute shell commands</td><td>The threat model treats "a declarative agent can only escalate an injection if it also holds a shell or arbitrary-HTTP tool" as the mitigating factor. The default install satisfies that precondition on day one</td></tr>
+      <tr><td class="k"><code>cilium_delete_policy_rules</code></td><td>Deletes Cilium network policies</td><td><code>netpol-kagent.yaml</code> opens with "THE most important manifest in this build". A tool that deletes the control containing the tools is not a layered defence</td></tr>
+      <tr><td class="k"><code>k8s_create_resource_from_url</code></td><td>Fetches a remote URL and applies it</td><td>An egress channel and a supply-chain channel in one call, on a platform whose whole posture is FQDN-allowlisted egress</td></tr>
+      <tr><td class="k"><code>k8s_execute_command</code></td><td><code>kubectl exec</code> into reachable pods</td><td>The security research names <code>pods/exec</code> as a verb never to grant. The toolset grants it as a tool instead</td></tr>
+    </tbody>
+  </table>
+  </div>
+
+  <div class="callout bad">
+    <p><strong>The uncomfortable part is that this is the product idea.</strong> "Like kagent's default shipped tools" is a good instinct — that catalogue is the clearest statement anywhere of what an SRE agent should be able to do. The MVP keeps the instinct and rejects the delivery: same domains, read verbs only, from servers the platform builds its own policy around. What you give up is Istio, Kubescape and the Cilium debugging surface, none of which the two MVP agents use.</p>
+  </div>
+</section>
+
+<!-- ============ THE STACK ============ -->
+<section>
+  <p class="eyebrow">The MVP stack</p>
+  <h2>What runs, and what each part is for</h2>
+  <p class="col">Sized for the record rather than as a constraint. The total is roughly twice the 1.8 Gi floor and about what is deployed today — the difference is that the weight now sits in Tempo and curated tool servers rather than in a 124-tool catalogue nobody calls.</p>
+
+  <div class="scroller">
+  <table>
+    <thead><tr><th>Component</th><th>Role in the MVP</th><th class="num">Requests</th></tr></thead>
+    <tbody>
+      <tr><td class="k">Keycloak + realm</td><td>Sole issuer. Groups drive gateway CEL; service-account clients give each agent an identity</td><td class="num">1,280 Mi</td></tr>
+      <tr><td class="k">agentgateway (cp + proxy)</td><td>The enforcement point. JWT validation, CEL authorization on management <em>and</em> tool paths</td><td class="num">192 Mi</td></tr>
+      <tr><td class="k">kagent controller</td><td>The runtime — declarative and BYO agents, A2A addressing</td><td class="num">128 Mi</td></tr>
+      <tr><td class="k">kagent UI + oauth2-proxy</td><td>The human surface, authenticated at the proxy against Keycloak</td><td class="num">192 Mi</td></tr>
+      <tr><td class="k">kmcp</td><td>Lifecycle for in-cluster <code>MCPServer</code> CRDs — the curated tool servers</td><td class="num">64 Mi</td></tr>
+      <tr><td class="k">mcp-grafana 1.3.0</td><td>Dashboards, datasources, Prometheus and Loki queries. Caller auth already required</td><td class="num">64 Mi</td></tr>
+      <tr><td class="k">Kubernetes MCP server <span class="pill p-neutral">new</span></td><td>The read half of the <code>k8s_</code> tools: get, list, describe, logs, events. No exec, no apply, no delete</td><td class="num">~64 Mi</td></tr>
+      <tr><td class="k">Postgres 17.5</td><td>Shared — Keycloak sessions and kagent state, one instance</td><td class="num">128 Mi</td></tr>
+      <tr><td class="k">Alloy</td><td>Metrics and logs to Grafana Cloud, unchanged</td><td class="num">50 Mi</td></tr>
+      <tr><td class="k">Tempo (self-hosted) <span class="pill p-neutral">new</span></td><td>Agent traces stay in-cluster because they carry prompt and completion content</td><td class="num">~512 Mi</td></tr>
+      <tr><td class="k">HolmesGPT + A2A shim</td><td>Agent one — the BYO contract, proving a container the platform did not write can be governed</td><td class="num">~832 Mi</td></tr>
+      <tr><td class="k"><code>grafana-analyst</code></td><td>Agent two — the declarative path, prompt and tools with no image at all</td><td class="num">~128 Mi</td></tr>
+      <tr><td class="k"><code>kagent-tools</code></td><td>Removed — §3</td><td class="num">0</td></tr>
+      <tr><td class="k"><strong>total</strong></td><td></td><td class="num"><strong>~3,634 Mi</strong></td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p class="tnote">Three figures are estimates rather than measurements: Tempo, the Kubernetes MCP server, and the declarative agent pod. Everything else is a declared request read off a running pod on 2 September. Holmes is counted as one replica; the 1,536 Mi in the report was a stalled rollout holding two.</p>
+</section>
+
+<!-- ============ TOOL STORY ============ -->
+<section>
+  <p class="eyebrow">The tool story</p>
+  <h2>Three moves to get the value without the catalogue</h2>
+
+  <div class="grid2">
+    <div class="panel">
+      <h4>1 · Remove the catalogue</h4>
+      <p style="font-size:.94rem;color:var(--slate);margin:0"><code>kagent-tools.enabled: false</code>. This removes <code>shell</code>, the 39 other mutating tools, and the enumeration surface at <code>kagent-tools:8084</code> in one setting. Nothing in the MVP calls it — both agents use MCP servers the platform runs.</p>
+    </div>
+    <div class="panel">
+      <h4>2 · Curate what replaces it</h4>
+      <p style="font-size:.94rem;color:var(--slate);margin:0">Two servers cover what the agents need: mcp-grafana for metrics, logs, dashboards and datasources, already deployed with caller auth; and a read-only Kubernetes MCP server for get, list, describe, logs and events. Read verbs only. The bar for adding a third is a named agent that cannot do its job without it.</p>
+    </div>
+    <div class="panel">
+      <h4>3 · Put the calls through the gateway</h4>
+      <p style="font-size:.94rem;color:var(--slate);margin:0">An <code>HTTPRoute</code> per tool server on the platform Gateway, with an <code>AgentgatewayPolicy</code> carrying CEL rules — the same shape as <code>httproute-kagent.yaml</code>, which already proves CEL authorization works on plain HTTP routes. This is what makes per-tool authorization real rather than described.</p>
+    </div>
+    <div class="panel">
+      <h4>And give each agent a name</h4>
+      <p style="font-size:.94rem;color:var(--slate);margin:0">A CEL rule can only say "this caller may not call that tool" if the caller has an identity. Each agent gets a Keycloak service-account client and presents its own token; the <code>RemoteMCPServer</code> points at the gateway rather than at the tool server. Without this, per-tool rules have nothing to key on.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ GAPS ============ -->
+<section>
+  <p class="eyebrow">Two gaps</p>
+  <h2>What has to close before the MVP is what it claims</h2>
+  <p class="col">Both are readable in the deployed manifests. Neither is a criticism of the build — they are the natural next step from a platform that has proved authorization on its north–south management path and has not yet extended it to tools.</p>
+
+  <article class="seam">
+    <div class="seam-hd">
+      <h3>Gap 1 · No tool call traverses the gateway</h3>
+      <span class="pill p-blocked">Blocks the product claim</span>
+    </div>
+    <div class="seam-body">
+      <p>The build notes give a clear reason for self-hosting mcp-grafana: it "keeps the tool surface inside the cluster where agentgateway can apply per-tool CEL authorization to it — the only tool-level authz anywhere in this stack." The wiring does not yet deliver that. The repository contains exactly two <code>HTTPRoute</code>s — <code>kagent-api</code> and <code>keycloak</code> — and the only CEL <code>authorization:</code> block sits on the first. There is no route to any MCP surface.</p>
+      <p>Meanwhile <code>netpol-kagent.yaml</code> gives agent pods direct egress to <code>grafana-mcp.agentic:8000</code>, and allows <code>POST /mcp</code> on the controller. Both are correct for the platform as built — the agents need their tools — but both are east–west paths, and figure 5 of the wiring diagrams makes the consequence explicit: a north–south gateway cannot police pod-to-pod calls. <strong>So today the tool path is governed by the L7 network policy, which is a path-level control, and not by CEL, which is the tool-level one.</strong></p>
+    </div>
+    <dl class="ruling">
+      <dt>Close it by</dt><dd>Adding an <code>HTTPRoute</code> plus <code>AgentgatewayPolicy</code> for each curated tool server, pointing each <code>RemoteMCPServer</code> at the Gateway instead of at the pod, and narrowing the agent egress policy so the gateway is the only reachable tool address.</dd>
+      <dt>Test</dt><dd>An agent granted read tools is refused a tool it was not granted, with a <code>reason=Authorization</code> in the gateway access log — the same evidence the Wave 4 <code>bob</code> test produced for the management API, at the tool layer.</dd>
+    </dl>
+  </article>
+
+  <article class="seam">
+    <div class="seam-hd">
+      <h3>Gap 2 · No agent has an identity</h3>
+      <span class="pill p-blocked">Blocks per-tool rules</span>
+    </div>
+    <div class="seam-body">
+      <p>The realm defines three clients — <code>agentgateway</code>, <code>kagent-ui</code>, <code>platform-cli</code> — and two groups, <code>kagent-admin</code> and <code>kagent-reader</code>. Those are human and platform identities. Neither agent has one, and the <code>RemoteMCPServer</code> authenticates to mcp-grafana with a single shared bearer token mirrored into the kagent namespace.</p>
+      <p>A shared token means every agent looks identical at the tool surface, so the strongest rule expressible is "agents may call this server" — not "the analyst may query Loki, the investigator may not." <strong>Per-tool authorization is only as granular as the identity underneath it</strong>, and one token for all callers puts a floor under that granularity no CEL expression can lift.</p>
+      <p>The ServiceAccount work in <code>mcp-and-identity.yaml</code> is a good precedent for how to do this: both agents are bound to nothing, with <code>automountServiceAccountToken: false</code>, because neither needs the Kubernetes API. The same discipline applied to Keycloak clients — one per agent, scoped to the tools it actually calls — is the missing half.</p>
+    </div>
+    <dl class="ruling">
+      <dt>Close it by</dt><dd>A service-account client per agent in <code>realm-platform.yaml</code>, an agent-name claim in the token, and CEL rules on the tool routes that read it. Retire the shared caller token once each agent presents its own.</dd>
+      <dt>Watch for</dt><dd>Client-credential distribution becoming the new shared secret. One Secret per agent in its own namespace, never one Secret referenced by several.</dd>
+    </dl>
+  </article>
+
+  <div class="callout">
+    <p><strong>And one experiment that decides how much either gap matters.</strong> The 2 September report flags it as untested and cheap: <em>can an agent reach tools it was never granted, through the controller's <code>/mcp</code> proxy?</em> The L7 policy must allow <code>POST /mcp</code> for legitimate calls. If enumeration and invocation are not scoped per agent behind that proxy, the CRD tool list is a UX convenience rather than a boundary — and then routing tools through the gateway is not an improvement to the MVP, it is the <em>only</em> boundary the MVP has. Run this first; it is an afternoon and it changes the priority of everything above.</p>
+  </div>
+</section>
+
+<!-- ============ DONE ============ -->
+<section>
+  <p class="eyebrow">Definition of done</p>
+  <h2>The MVP ships when all seven are true</h2>
+  <ol class="road">
+    <li class="now">
+      <h4>Both agents answer</h4>
+      <p>The Anthropic key exists, the shim image is pushed with its pull secret, and the two <code>Agent</code> CRs are applied — <code>holmes-investigator</code> as BYO, <code>grafana-analyst</code> as declarative. Nothing below is testable until an agent responds to something.</p>
+    </li>
+    <li>
+      <h4>The default catalogue is gone</h4>
+      <p><code>kagent-tools</code>, <code>querydoc</code>, the ten sample agents and the bundled grafana-mcp are disabled in Git. <code>kmcp</code> and the UI stay. Verified by the tool server being absent, not by the values file saying so.</p>
+    </li>
+    <li>
+      <h4>Curated tools are the only tools</h4>
+      <p>mcp-grafana and a read-only Kubernetes MCP server, both registered, both read-verb-only. Each agent's CRD grants the smallest list that lets it work.</p>
+    </li>
+    <li>
+      <h4>Every tool call is authorized by identity</h4>
+      <p>Per-agent Keycloak clients, tool servers behind <code>HTTPRoute</code>s with CEL policies, agent egress narrowed so the gateway is the only route to a tool. The acceptance evidence is a 403 at the gateway for a tool the calling agent was not granted.</p>
+    </li>
+    <li>
+      <h4>The escalation path is still closed, from both agent types</h4>
+      <p>The tests already written but not yet run: an agent pod attempting <code>POST /api/agents</code> is dropped by the L7 policy, from the declarative agent and the BYO container alike. Plus the egress allowlist test and <code>kubectl auth can-i --list</code> on both ServiceAccounts.</p>
+    </li>
+    <li>
+      <h4>Traces exist and prompts stay in-cluster</h4>
+      <p>Self-hosted Tempo receiving agent traces; Alloy continuing to ship metrics and logs to Grafana Cloud; a collector-side transform stripping prompt and completion content from anything leaving the cluster. This is the reversal that turns observability from "we have logs" into the third pillar the product claims.</p>
+    </li>
+    <li>
+      <h4>A human can watch it happen</h4>
+      <p>The kagent UI reachable through oauth2-proxy with a real interactive Keycloak login — the one test in the Wave 5 list marked NOT RUN because it needs a person. A product with no demonstrated human path is not a product yet.</p>
+    </li>
+  </ol>
+</section>
+
+<!-- ============ SCOPE ============ -->
+<section>
+  <p class="eyebrow">Deliberately out of scope</p>
+  <h2>What the MVP does not do</h2>
+  <div class="grid2">
+    <div class="panel">
+      <h4>Write actions</h4>
+      <p style="font-size:.94rem;color:var(--slate);margin:0">Every tool in the MVP is read-only. Approvals, <code>interrupt()</code> gates and GitOps-PR writes are a separate, stricter gate — and kagent's own <code>requireApproval</code> is UX, not control, while its API authorizes nobody.</p>
+    </div>
+    <div class="panel">
+      <h4>Multi-team self-service</h4>
+      <p style="font-size:.94rem;color:var(--slate);margin:0">Gate G2 stays closed. kagent's <code>NoopAuthorizer</code> governs its own control plane, and the L7 policy is a containment control, not a tenancy one. Two agents, one operator.</p>
+    </div>
+    <div class="panel">
+      <h4>A spend ledger</h4>
+      <p style="font-size:.94rem;color:var(--slate);margin:0">Agents call Anthropic directly and the provider-side workspace cap is the only ceiling. The field scan found three projects treating per-agent budgets as a primitive; that is a decision to take deliberately, after the MVP ships.</p>
+    </div>
+    <div class="panel">
+      <h4>Runtime alternatives</h4>
+      <p style="font-size:.94rem;color:var(--slate);margin:0">The ARK authorization spike and the two KARS patterns worth harvesting both wait. Neither is a prerequisite, and an unfinished platform cannot be compared against anything.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ UNSURE ============ -->
+<section>
+  <p class="eyebrow">What this definition assumes</p>
+  <h2>Labelled, not asserted</h2>
+
+  <details>
+    <summary>That routing MCP through the gateway works cleanly with kagent</summary>
+    <div class="dbody"><p>A <code>RemoteMCPServer</code> takes a URL and a headers source, so pointing it at the Gateway should be a one-line change. What has not been tested is the interaction between the gateway's JWT policy and the MCP session lifecycle over <code>STREAMABLE_HTTP</code> — whether a long-lived stream re-validates, and how it behaves when a token expires mid-session. Prove this on mcp-grafana before building the Kubernetes server behind it.</p></div>
+  </details>
+  <details>
+    <summary>That agentgateway's CEL can express per-tool rules on an MCP backend</summary>
+    <div class="dbody"><p>The build notes state agentgateway applies per-tool CEL authorization to MCP surfaces, and <code>httproute-kagent.yaml</code> proves CEL works on plain HTTP routes. Those are two different claims. No rule in this repository yet authorizes an individual MCP tool call, so "a 403 for a tool the agent was not granted" is a target, not a demonstrated capability.</p></div>
+  </details>
+  <details>
+    <summary>The three estimated resource figures</summary>
+    <div class="dbody"><p>Tempo at ~512 Mi comes from the 2 September report's own estimate, not a deployment. The Kubernetes MCP server and the declarative agent pod are guesses at chart defaults. Every other figure in the stack table is a declared request read off a running pod. Since sizing is explicitly not the constraint any more, these are recorded for completeness rather than relied on.</p></div>
+  </details>
+  <details>
+    <summary>Which read-only Kubernetes MCP server</summary>
+    <div class="dbody"><p><code>kubernetes-mcp-server</code> is named in <code>PLAN.md</code> as Apache-2.0, which satisfies the licensing constraint. It has not been evaluated in this build: its tool list, whether read-only is a supported mode or has to be enforced by RBAC underneath, and whether it requires caller auth the way mcp-grafana does are all unverified. Treat the row in the stack table as a placeholder for a component that still needs the same scrutiny mcp-grafana got.</p></div>
+  </details>
+  <details>
+    <summary>The tool inventory itself</summary>
+    <div class="dbody"><p>The 124 tools, the 40 mutating ones and the resource figures are taken from the 2 September commit, which pulled them live from the tool server over MCP against the running cluster. They were not independently re-measured here. The manifest findings in the two gaps above — two <code>HTTPRoute</code>s, one CEL block, direct agent egress to the tool server, three realm clients — were read from this repository at merge time.</p></div>
+  </details>
+</section>
+
+<footer>
+  <div class="col">
+    <p>Builds on <em>Default Tools, and the Bare-Minimum Stack</em> (2 September), the five figures in <code>docs/diagrams/platform-wiring.html</code>, and the platform state recorded in <code>PLATFORM-BUILD-NOTES.md</code> through Wave 5. Supersedes <code>PLAN.md</code> on scope: that plan describes a Slack alert-triage pipeline around HolmesGPT, and the build has become a governed agent platform of which Holmes is one agent. Resource figures are recorded, not binding — the cluster is growing.</p>
+  </div>
+</footer>
+
+</div>
