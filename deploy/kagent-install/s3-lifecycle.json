@@ -1,0 +1,20 @@
+{
+  "Rules": [
+    {
+      "ID": "factory-local-substrate-14d",
+      "Status": "Enabled",
+      "Filter": {"Prefix": "factory-local/substrate/"},
+      "Expiration": {"Days": 14},
+      "NoncurrentVersionExpiration": {"NoncurrentDays": 1},
+      "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 1}
+    },
+    {
+      "ID": "factory-local-runs-180d",
+      "Status": "Enabled",
+      "Filter": {"Prefix": "factory-local/runs/"},
+      "Expiration": {"Days": 180},
+      "NoncurrentVersionExpiration": {"NoncurrentDays": 1},
+      "AbortIncompleteMultipartUpload": {"DaysAfterInitiation": 1}
+    }
+  ]
+}

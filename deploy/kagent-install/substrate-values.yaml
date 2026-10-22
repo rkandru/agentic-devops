@@ -1,0 +1,44 @@
+# Agent Substrate 0.6.0-alpha3 chart values for the homelab, layered over what
+# `kagent install` already sets (the controller's API access).
+
+# Snapshots go to real S3, not the bundled RustFS. The bucket and prefix are
+# not set here: each Harness names its own in substrate.snapshotPolicy.location,
+# and factory Harnesses use s3://<bucket>/factory-local/substrate/ (spec:
+# "Snapshots go to S3 under factory-local/substrate/").
+rustfs:
+  enabled: false
+atelet:
+  storageBackend: s3
+
+# Static keys for the IAM user restricted to factory-local/ (ADR 0009; policy
+# in iam-policy.json). The factory-s3 Secret is created in ate-system by
+# scripts/factory-secrets.sh. Both object-store plugins (API server and atelet)
+# read these.
+objectStorePlugin:
+  extraEnv:
+    - name: AWS_REGION
+      valueFrom:
+        secretKeyRef:
+          name: factory-s3
+          key: AWS_REGION
+    - name: AWS_ACCESS_KEY_ID
+      valueFrom:
+        secretKeyRef:
+          name: factory-s3
+          key: AWS_ACCESS_KEY_ID
+    - name: AWS_SECRET_ACCESS_KEY
+      valueFrom:
+        secretKeyRef:
+          name: factory-s3
+          key: AWS_SECRET_ACCESS_KEY
+
+# Metrics to Alloy's OTLP receiver. Traces and logs (actor events) stay off
+# until ticket 14 gives them a destination; actor events still go to stdout.
+otel:
+  endpoint: http://monitoring-alloy-receiver.monitoring.svc:4317
+  traces:
+    enabled: false
+  metrics:
+    enabled: true
+  logs:
+    enabled: false

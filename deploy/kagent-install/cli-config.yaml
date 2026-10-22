@@ -1,0 +1,26 @@
+# kagent CLI config for `kagent install`, used by scripts/install-kagent.sh.
+# Every chart version is pinned here rather than taken from the CLI binary's
+# built-in defaults, so the install cannot drift with the CLI (ADR 0002).
+#
+# The CLI installs, in order: kagent-crds, substrate-crds, the Substrate CA and
+# JWT pools, substrate-podcert, a bundled PostgreSQL, substrate, then kagent.
+# Each values file below is applied AFTER the CLI's own defaults for that
+# chart, so it only needs to say what differs. Paths are relative to this file.
+#
+# The Substrate version is the one kagent 1.0.0-alpha16 is built against
+# (go.mod: kagent-dev/substrate v0.6.0-alpha3).
+install:
+  defaultModelProvider: OpenAI
+  kagent:
+    repository: oci://ghcr.io/kagent-dev/kagent/helm/
+    version: 1.0.0-alpha16
+    valuesFiles: [kagent-values.yaml]
+  substrate:
+    repository: oci://ghcr.io/kagent-dev/substrate/helm/
+    version: 0.6.0-alpha3
+    valuesFiles: [substrate-values.yaml]
+  podCertificate:
+    repository: oci://ghcr.io/kagent-dev/substrate/helm/
+    version: 0.6.0-alpha3
+  # The CLI's alpha16 default, pinned here so it cannot change underneath us.
+  bundledPostgresImage: postgres:18-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15

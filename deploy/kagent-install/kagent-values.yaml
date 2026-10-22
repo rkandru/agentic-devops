@@ -1,0 +1,56 @@
+# kagent 1.0.0-alpha16 chart values for the homelab, layered over what
+# `kagent install` already sets (default provider, Substrate endpoints, the
+# gVisor WorkerPool). Phase 1 deviations are deliberate (ADR 0009).
+
+config:
+  push:
+    # The Dispatcher's completion callback is an in-cluster Service URL
+    # (spec: "Completion arrives by push callback"), which is both private and
+    # plain HTTP. Integrity comes from the signed JWT on each callback, which
+    # the Dispatcher checks against kagent's JWKS, not from TLS.
+    allowPrivateNetworks: true
+    allowHttp: true
+  # OTLP to Alloy's receiver (talos-homelab monitoring/values.yaml). Metrics
+  # only until ticket 14 wires a traces destination; content capture stays off
+  # either way.
+  telemetry:
+    metrics:
+      endpoint: http://monitoring-alloy-receiver.monitoring.svc:4317
+      protocol: grpc
+    captureContent: false
+  runtimeDefaults:
+    telemetry:
+      metrics:
+        endpoint: http://monitoring-alloy-receiver.monitoring.svc:4317
+        protocol: grpc
+      captureContent: false
+
+controller:
+  push:
+    signing:
+      # Ed25519 key created by scripts/factory-secrets.sh.
+      secretName: kagent-push-signing
+
+substrateWorkerPool:
+  template:
+    # Without limits a Worker reports the node's whole allocatable memory as
+    # its own, and on Talos-in-Docker that figure is the Docker VM's, roughly
+    # three times what the 4.5GiB worker container really has (see
+    # talos-homelab scripts/cluster-up.sh). Sandboxes run inside the Worker,
+    # so this is also the ceiling for a Coder's toolchain. Retune in ticket 06.
+    resources:
+      requests:
+        cpu: 250m
+        memory: 1Gi
+      limits:
+        cpu: "2"
+        memory: 2Gi
+
+# The bundled Grafana MCP server targets an in-cluster Grafana that does not
+# exist here (we run our own, apps/grafana-mcp.yaml in talos-homelab), and the
+# built-in Kubernetes tool server is not something the factory's Coder may use.
+# Both cost memory on a single worker node.
+grafana-mcp:
+  enabled: false
+kagent-tools:
+  enabled: false

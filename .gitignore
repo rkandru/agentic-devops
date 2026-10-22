@@ -1,0 +1,4 @@
+# Credentials never live in this repo (scripts/lib/factory-env.sh).
+*.env
+.secrets/
+*.pem
