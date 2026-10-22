@@ -84,9 +84,10 @@ apply_secret factory factory-github-app \
   app-id=FACTORY_GITHUB_APP_ID \
   private-key.pem=@FACTORY_GITHUB_APP_PRIVATE_KEY_FILE
 
-# The machine user's read-only token. kagent's egress gateway injects it into
-# the Coder's git requests, so it lives next to the Coder, never inside the
-# sandbox (ADR 0003).
+# The Coder's read-only token (fine-grained, Contents read, the two factory
+# repos only; ADR 0003's phase 1 note says why it is not a machine user's).
+# kagent's egress gateway injects it into the Coder's git requests, so it
+# lives next to the Coder, never inside the sandbox.
 apply_secret kagent factory-github-read token=FACTORY_GITHUB_READ_TOKEN
 
 # Push-callback signing key: an unencrypted PKCS#8 Ed25519 key, the format

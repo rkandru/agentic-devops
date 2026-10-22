@@ -18,3 +18,7 @@ When invoked by hand with a Ticket-shaped message, the Coder clones `factory-san
 - [ ] The Coder's commits survive a suspend/resume of the Session (Snapshot present in S3)
 - [ ] The toolchain runs under gVisor on the arm64 node within its memory
 - [ ] Findings that contradict the 1.x docs (written for alpha17) are recorded on this ticket
+
+## Note from ticket 02 (2026-10-22)
+
+`factory-sandbox` is public, so cloning it proves nothing about token injection. Prove the injected token against `talos-homelab`, which is private, instead. The token is the operator's fine-grained read token, not a machine user's (ADR 0003 phase 1 note).

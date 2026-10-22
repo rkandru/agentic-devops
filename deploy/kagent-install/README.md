@@ -25,7 +25,8 @@ From a fresh `talos-homelab` cluster (its README, "Bootstrap"):
 2. **Write `~/.secrets/factory.env`** (`chmod 600`), with the variables listed
    in `scripts/lib/factory-env.sh`. The OpenAI key should come from a
    dedicated project with a hard spend limit (spec, story 36). The GitHub
-   values come from ticket 02 and can be added later.
+   values come from ticket 02: `./scripts/factory-github-wizard.sh` writes
+   them, and they can be added later.
 3. `./scripts/factory-secrets.sh`: creates the namespaces and every factory
    Secret. It exits non-zero and names anything it skipped.
 4. `./scripts/install-kagent.sh`: checks the CLI version and the cluster's

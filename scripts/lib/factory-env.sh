@@ -13,7 +13,9 @@
 #     FACTORY_S3_SECRET_ACCESS_KEY=...
 #     FACTORY_GITHUB_APP_ID=123456             # the Dispatcher's identity (ticket 02)
 #     FACTORY_GITHUB_APP_PRIVATE_KEY_FILE=~/.secrets/factory-app.pem
-#     FACTORY_GITHUB_READ_TOKEN=github_pat_... # machine user, Contents read only
+#     FACTORY_GITHUB_READ_TOKEN=github_pat_... # fine-grained, Contents read only
+#
+# scripts/factory-github-wizard.sh writes the three GitHub values for you.
 #
 # Values in the file override the same names already in the environment.
 
