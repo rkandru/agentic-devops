@@ -94,7 +94,7 @@ This is phase 1: a local MVP that proves the loop on the `talos-homelab` Pilot R
 ### Setup and the Pilot Repo
 
 45. As an operator, I want a rerunnable install script with pinned values for kagent 1.0.0-alpha16 (S3 Snapshots, private push callbacks, telemetry), replacing the kagent 0.9.12 Argo apps, so that the homelab can be rebuilt from scratch.
-46. As an operator, I want a secrets script that reads the OpenAI key, S3 keys, GitHub App key and machine-user token from my own environment and creates the cluster Secrets, so that secrets never pass through chat or git.
+46. As an operator, I want a secrets script that reads the OpenAI key, S3 keys, GitHub App key and the Coder's read-only GitHub token from my own environment and creates the cluster Secrets, so that secrets never pass through chat or git.
 47. As an operator, I want `talos-homelab` to have a required CI gate (yamllint, kubeconform, helm template of the Argo apps, shellcheck), CODEOWNERS, triage labels and a Factory Contract before the factory works on it, so that green CI means something and the host is protected.
 48. As an operator, I want a throwaway sandbox repo with a minimal Factory Contract and a rerunnable live smoke test, so that I can prove the whole loop end to end without touching the Pilot Repo.
 49. As an operator, I want the Harness image built for both arm64 and amd64 and pinned by digest, so that the same image works on the homelab and the remote cluster.
@@ -174,7 +174,7 @@ This is phase 1: a local MVP that proves the loop on the `talos-homelab` Pilot R
   - Tools: the factory tools only. No Specialists in phase 1.
 - **ModelConfig:** OpenAI directly, in Responses API format, with the key injected at egress (ADR 0009). In phase 2 the `baseUrl` moves to agentgateway → LiteLLM (ADR 0011).
 - **EgressPolicy allows only:**
-  - github.com, with the machine user's read-only fine-grained token injected into a placeholder Authorization header that git is configured to send
+  - github.com, with a read-only fine-grained token (phase 1: the operator's, see the ADR 0003 note) injected into a placeholder Authorization header that git is configured to send
   - the Helm chart repositories the Pilot Repo references
   - GHCR
   - OpenAI
@@ -211,7 +211,7 @@ This is phase 1: a local MVP that proves the loop on the `talos-homelab` Pilot R
   - the OpenAI key
   - the S3 keys
   - the GitHub App private key
-  - the machine-user read token
+  - the Coder's read-only GitHub token
 - The S3 bucket gets lifecycle rules: `factory-local/substrate/` expires after 14 days, `factory-local/runs/` after 180 days.
 - The GitHub App gets Contents and Pull requests write, Issues write, and Checks and Actions read, installed on `talos-homelab` and the sandbox repo only.
 

@@ -25,7 +25,19 @@ BUCKET="${FACTORY_S3_BUCKET:?set FACTORY_S3_BUCKET (environment or env file)}"
 # The factory's own keys are FACTORY_S3_*, which the aws CLI never reads, so
 # this runs as whoever your AWS_PROFILE / AWS_* variables say.
 
-existing="$(aws s3api get-bucket-lifecycle-configuration --bucket "${BUCKET}" 2>/dev/null || echo '{"Rules": []}')"
+# Only "this bucket has no lifecycle configuration" means no rules. Any other
+# error (credentials, network) must stop us: the put below replaces the whole
+# configuration, so guessing "empty" would delete the bucket's other rules.
+errors="$(mktemp)"
+trap 'rm -f "${errors}"' EXIT
+if ! existing="$(aws s3api get-bucket-lifecycle-configuration --bucket "${BUCKET}" 2>"${errors}")"; then
+  if grep -q NoSuchLifecycleConfiguration "${errors}"; then
+    existing='{"Rules": []}'
+  else
+    cat "${errors}" >&2
+    exit 1
+  fi
+fi
 merged="$(python3 - "${DEPLOY}/s3-lifecycle.json" "${existing}" <<'EOF'
 import json, sys
 ours = json.load(open(sys.argv[1]))["Rules"]

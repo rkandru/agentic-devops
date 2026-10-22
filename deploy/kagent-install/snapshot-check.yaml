@@ -1,5 +1,6 @@
-# A throwaway agent that proves Snapshots reach S3 under factory-local/substrate/
-# (ticket 01's last acceptance check). Not part of the install: apply it, run
+# A throwaway agent (a kagent Harness resource plus an Agent) that proves
+# Snapshots reach S3 under factory-local/substrate/ (ticket 01's last
+# acceptance check). Not part of the install: apply it, run
 # one Turn, check S3, delete it. See README.md in this directory.
 #
 # Replace FACTORY_S3_BUCKET before applying, e.g.

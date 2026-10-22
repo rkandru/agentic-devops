@@ -9,7 +9,7 @@ The repo also gets the triage labels. (The work happens in `talos-homelab`; the 
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [ ] A PR with an invalid manifest, a broken Helm values file or a shellcheck error fails the check
 - [ ] The current `main` passes the check

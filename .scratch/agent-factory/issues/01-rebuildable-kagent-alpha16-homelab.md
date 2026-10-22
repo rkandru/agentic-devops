@@ -5,7 +5,7 @@
 - push callbacks to in-cluster URLs, signed
 - telemetry to Alloy
 
-The operator runs a secrets script from their own environment to create the cluster Secrets (OpenAI key, S3 keys, GitHub App key, machine-user read token). Secrets never pass through chat or git. See ADR 0002 and ADR 0009.
+The operator runs a secrets script from their own environment to create the cluster Secrets (OpenAI key, S3 keys, GitHub App key, the Coder's read-only GitHub token). Secrets never pass through chat or git. See ADR 0002 and ADR 0009.
 
 **Blocked by:** None (can start immediately)
 

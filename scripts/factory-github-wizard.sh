@@ -213,10 +213,42 @@ PILOT_REPO="${OWNER}/talos-homelab"
 SANDBOX_REPO="${OWNER}/factory-sandbox"
 REQUIRED_CHECK="ci-gate"
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
-APP_PEM="${HOME}/.secrets/factory-app.pem"
+
+# Scratch files (the App manifest page, the manifest conversion, which holds
+# the App's private key, and the sandbox seed checkout) live here and go
+# however the wizard ends.
+WIZARD_TMP="$(umask 077 && mktemp -d)"
+trap 'rm -rf "${WIZARD_TMP}"' EXIT
 
 # repo_exists OWNER/REPO
 repo_exists() { gh api "repos/$1" >/dev/null 2>&1; }
+
+# repo_has_commits OWNER/REPO (GitHub answers 409 for an empty repo)
+repo_has_commits() { gh api "repos/$1/commits?per_page=1" >/dev/null 2>&1; }
+
+# b64url: base64url without padding, as a JWT wants.
+b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+
+# app_jwt APP_ID PEM_FILE: a 9-minute JWT to call the API as the App itself.
+app_jwt() {
+  local now header payload signature
+  now="$(date +%s)"
+  header="$(printf '{"alg":"RS256","typ":"JWT"}' | b64url)"
+  payload="$(printf '{"iat":%s,"exp":%s,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "$1" | b64url)"
+  signature="$(printf '%s.%s' "${header}" "${payload}" | openssl dgst -sha256 -sign "$2" | b64url)"
+  printf '%s.%s.%s' "${header}" "${payload}" "${signature}"
+}
+
+# app_api BEARER_TOKEN [CURL_ARGS...] PATH: call the API with a header file,
+# so the token stays out of the process table.
+app_api() {
+  local token="$1"; shift
+  local headers="${WIZARD_TMP}/auth-header"
+  printf 'Authorization: Bearer %s\n' "${token}" > "${headers}"
+  curl -fsS -H @"${headers}" -H 'Accept: application/vnd.github+json' "${@:1:$#-1}" \
+    "https://api.github.com/${!#}"
+  rm -f "${headers}"
+}
 
 # token_api TOKEN ARGS... runs gh api as TOKEN, passed in the environment so
 # it never appears in the process table. Prints the HTTP status. gh exits
@@ -231,6 +263,7 @@ run_wizard() {
 TOTAL_STAGES=8
 ENV_FILE="${FACTORY_ENV_FILE:-${HOME}/.secrets/factory.env}"
 mkdir -p "$(dirname "${ENV_FILE}")" && chmod 700 "$(dirname "${ENV_FILE}")"
+APP_PEM="$(_existing FACTORY_GITHUB_APP_PRIVATE_KEY_FILE || echo "${HOME}/.secrets/factory-app.pem")"
 
 banner "Agent Factory: GitHub App, read token and sandbox repo"
 
@@ -254,23 +287,23 @@ pause
 
 # ── 2 ─────────────────────────────────────────────────────────────────────
 stage "Create the factory-sandbox repo"
-if repo_exists "${SANDBOX_REPO}"; then
-  say "${SANDBOX_REPO} already exists; leaving its contents alone."
+if repo_has_commits "${SANDBOX_REPO}"; then
+  say "${SANDBOX_REPO} already exists with commits; leaving its contents alone."
 else
-  say "Creates ${SANDBOX_REPO} as a PUBLIC repo and pushes the template from"
-  say "deploy/factory-sandbox/ (greet.sh, test.sh, the ${REQUIRED_CHECK} workflow,"
-  say "CODEOWNERS and a minimal Factory Contract)."
-  if confirm "Create ${SANDBOX_REPO} (public) now?"; then
-    gh repo create "${SANDBOX_REPO}" --public \
+  say "Creates ${SANDBOX_REPO} as a PUBLIC repo (if it does not exist yet) and"
+  say "pushes the template from deploy/factory-sandbox/ (greet.sh, test.sh, the"
+  say "${REQUIRED_CHECK} workflow, CODEOWNERS and a minimal Factory Contract)."
+  if confirm "Create and seed ${SANDBOX_REPO} (public) now?"; then
+    repo_exists "${SANDBOX_REPO}" || gh repo create "${SANDBOX_REPO}" --public \
       --description "Throwaway repo for Agent Factory smoke tests" >/dev/null
-    work="$(mktemp -d)"
+    work="${WIZARD_TMP}/sandbox"
+    mkdir -p "${work}"
     cp -R "${SCRIPT_DIR}/../deploy/factory-sandbox/." "${work}/"
     git -C "${work}" init -q -b main
     git -C "${work}" add -A
     git -C "${work}" commit -q -m "feat: Seed factory-sandbox for Agent Factory smoke tests"
     git -C "${work}" push -q "https://github.com/${SANDBOX_REPO}.git" main
-    rm -rf "${work}"
-    say "created and pushed ${SANDBOX_REPO}"
+    say "seeded ${SANDBOX_REPO}"
   else
     SKIPPED+=("create ${SANDBOX_REPO} (re-run the wizard)")
   fi
@@ -305,7 +338,7 @@ say "review required on main, for both repos."
 note "talos-homelab is private: its branch protection needs GitHub Pro."
 for repo in "${SANDBOX_REPO}" "${PILOT_REPO}"; do
   if ! "${SCRIPT_DIR}/factory-repo-setup.sh" "${repo}" "${REQUIRED_CHECK}"; then
-    SKIPPED+=("branch protection on ${repo}: see the error above (Pro needed for a private repo)")
+    SKIPPED+=("labels/protection on ${repo}: see the error above")
   fi
 done
 pause
@@ -320,7 +353,7 @@ else
   note "Contents, Pull requests, Issues: read & write. Checks, Actions: read."
   note "No webhook (phase 1 sweeps instead), private, no events."
   ask FACTORY_GITHUB_APP_NAME "App name (must be unique on GitHub, e.g. ${OWNER}-agent-factory):"
-  page="$(mktemp -d)/register-app.html"
+  page="${WIZARD_TMP}/register-app.html"
   cat > "${page}" <<HTML
 <!doctype html><meta charset="utf-8"><title>Register the Agent Factory App</title>
 <form action="https://github.com/settings/apps/new" method="post">
@@ -351,7 +384,7 @@ HTML
   step "Copy that whole address (or just the code). It is valid for one hour."
   ask MANIFEST_CODE "Paste the redirected URL or code:"
   MANIFEST_CODE="${MANIFEST_CODE##*code=}"; MANIFEST_CODE="${MANIFEST_CODE%%&*}"
-  conversion="$(umask 077 && mktemp)"
+  conversion="${WIZARD_TMP}/conversion.json"
   # The response carries the App's private key: it goes straight to a 0600
   # file and is never printed.
   if gh api -X POST "app-manifests/${MANIFEST_CODE}/conversions" > "${conversion}" 2>/dev/null; then
@@ -368,7 +401,7 @@ HTML
     note "If the App was created anyway, delete it at https://github.com/settings/apps and re-run."
     SKIPPED+=("register the GitHub App (re-run the wizard)")
   fi
-  rm -f "${conversion}" "${page}"
+  rm -f "${conversion}"
 fi
 pause
 
@@ -384,6 +417,25 @@ step "Choose your account (${OWNER})."
 step "Pick 'Only select repositories' and select exactly: talos-homelab, factory-sandbox."
 step "Click Install. Do not choose 'All repositories'."
 pause "Press Enter once it is installed on just those two"
+# Check what was actually installed, as the App itself.
+app_id="$(_existing FACTORY_GITHUB_APP_ID || true)"
+if [[ -n "${app_id}" && -f "${APP_PEM}" ]]; then
+  jwt="$(app_jwt "${app_id}" "${APP_PEM}")"
+  installation="$(app_api "${jwt}" "users/${OWNER}/installation" 2>/dev/null | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])' 2>/dev/null || true)"
+  if [[ -n "${installation}" ]]; then
+    install_token="$(app_api "${jwt}" -X POST "app/installations/${installation}/access_tokens" | python3 -c 'import json,sys; print(json.load(sys.stdin)["token"])')"
+    repos="$(app_api "${install_token}" "installation/repositories?per_page=100" | python3 -c 'import json,sys; print(" ".join(sorted(r["full_name"] for r in json.load(sys.stdin)["repositories"])))')"
+    if [[ "${repos}" == "${SANDBOX_REPO} ${PILOT_REPO}" ]]; then
+      say "installed on exactly: ${repos}"
+    else
+      warn "the App can reach: ${repos:-nothing}. It must be exactly ${PILOT_REPO} and ${SANDBOX_REPO}."
+      SKIPPED+=("fix the App's repository selection")
+    fi
+  else
+    warn "no installation of the App found on ${OWNER}."
+    SKIPPED+=("install the GitHub App on the two repos")
+  fi
+fi
 
 # ── 7 ─────────────────────────────────────────────────────────────────────
 stage "Create the Coder's read-only token"

@@ -33,11 +33,12 @@ controller:
 
 substrateWorkerPool:
   template:
-    # Without limits a Worker reports the node's whole allocatable memory as
-    # its own, and on Talos-in-Docker that figure is the Docker VM's, roughly
-    # three times what the 4.5GiB worker container really has (see
-    # talos-homelab scripts/cluster-up.sh). Sandboxes run inside the Worker,
-    # so this is also the ceiling for a Coder's toolchain. Retune in ticket 06.
+    # Without limits a Substrate Worker reports the node's whole allocatable
+    # memory as its own, and on Talos-in-Docker that figure is the Docker VM's,
+    # roughly three times what the 4.5GiB node container really has (see
+    # talos-homelab scripts/cluster-up.sh). Sandboxes run inside the Substrate
+    # Worker, so this is also the ceiling for a Coder's toolchain. Retune in
+    # ticket 06.
     resources:
       requests:
         cpu: 250m

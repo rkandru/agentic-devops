@@ -31,15 +31,17 @@ for tool in kagent helm kubectl; do
   command -v "${tool}" >/dev/null || die "${tool} not found in PATH"
 done
 
-if ! kagent version 2>/dev/null | grep -q "\"kagent_version\":\"${KAGENT_VERSION}\""; then
+# Captured first: `cmd | grep -q` under pipefail can fail on SIGPIPE.
+cli_version="$(kagent version 2>/dev/null || true)"
+if ! grep -Eq "\"kagent_version\": *\"${KAGENT_VERSION}\"" <<<"${cli_version}"; then
   die "kagent CLI must be ${KAGENT_VERSION}. Install it with:
   curl -fsSL https://raw.githubusercontent.com/kagent-dev/kagent/v${KAGENT_VERSION}/scripts/get-kagent | bash -s -- --version v${KAGENT_VERSION}"
 fi
 
 # Substrate's pod identity needs these on Kubernetes 1.36 (talos-homelab
 # talos/patches/cluster.yaml turns them on at cluster create).
-kubectl api-resources --api-group=certificates.k8s.io -o name \
-  | grep -q '^podcertificaterequests\.' \
+cert_apis="$(kubectl api-resources --api-group=certificates.k8s.io -o name)"
+grep -q '^podcertificaterequests\.' <<<"${cert_apis}" \
   || die "the cluster does not serve PodCertificateRequest. Recreate it with talos-homelab's talos/patches/cluster.yaml, which enables the feature gates."
 
 load_factory_env

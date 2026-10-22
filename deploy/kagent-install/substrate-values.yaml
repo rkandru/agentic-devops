@@ -2,8 +2,9 @@
 # `kagent install` already sets (the controller's API access).
 
 # Snapshots go to real S3, not the bundled RustFS. The bucket and prefix are
-# not set here: each Harness names its own in substrate.snapshotPolicy.location,
-# and factory Harnesses use s3://<bucket>/factory-local/substrate/ (spec:
+# not set here: each kagent Harness resource names its own in
+# substrate.snapshotPolicy.location, and the factory's use
+# s3://<bucket>/factory-local/substrate/ (spec:
 # "Snapshots go to S3 under factory-local/substrate/").
 rustfs:
   enabled: false
