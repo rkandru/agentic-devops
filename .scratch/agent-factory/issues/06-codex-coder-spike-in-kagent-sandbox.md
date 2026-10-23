@@ -61,3 +61,11 @@ Findings that contradict the 1.x docs / my assumptions:
 - **New finding: git over HTTPS needs `Basic`, not `Bearer`.** `Authorization: Bearer <pat>` gets 401 on `info/refs` and git then asks for a username; `Basic base64("x-access-token:<pat>")` gets 200. The EgressPolicy therefore uses `prefix: "Basic "` and a `git-basic` key in `factory-github-read`, which `scripts/factory-secrets.sh` now derives from the token.
 - A recreated EgressPolicy picks up Secret changes; I did not test whether an in-place Secret change alone is enough.
 - Remaining open: S3 Snapshot tied to a resume, WorkerPool memory under load, the 30s suspend timeout seen once.
+
+## Suspend timeout and memory, retried with metrics-server (2026-10-23)
+
+- **Memory: fine.** After installing metrics-server by hand (v0.7.2 with `--kubelet-insecure-tls`; not in `talos-homelab` git yet), the WorkerPool pod peaked at ~390Mi during clone + `yamllint`, against a 2Gi limit. No OOM events. The `kagent-values.yaml` memory guess can stay.
+- **The suspend timeout reproduced (2 of ~10 suspends) and is not memory.** atelet's checkpoint breakdown: the gVisor checkpoint takes ~0.2s, but the `persist` phase (upload of the Snapshot to S3) takes 11–20s normally and hit the 30s deadline in both failures (`persist` 29.7s, `error.type: Canceled`). The ate-api-server then returns `DeadlineExceeded` from `SuspendActor` and the Session refuses further input (`FailedPrecondition`) until it recovers.
+- **Likely cause:** S3 latency. The bucket is in ap-southeast-2 and the objects are tiny, so the time is round trips, not bytes. No timeout setting found in the kagent or substrate charts.
+- **Options (not done):** a bucket in a region near the homelab; or a run-level retry when a Turn is rejected with "retry after the session becomes available". Ticket 09 (restart recovery) and 11 (run limits) must treat a stuck Session as a Run error.
+- **S3 Snapshot after resume:** still open. Snapshot objects are keyed by tag UUID, not Session id.
