@@ -22,3 +22,13 @@ When invoked by hand with a Ticket-shaped message, the Coder clones `factory-san
 ## Note from ticket 02 (2026-10-22)
 
 `factory-sandbox` is public, so the clone check above now targets `talos-homelab`. The token is the operator's fine-grained read token, not a machine user's (ADR 0003 phase 1 note).
+
+## Implementation notes (2026-10-23)
+
+Built and validated offline; **not yet run live** (no GHCR push credential in the session):
+- `deploy/factory-harness/` (Dockerfile FROM the alpha16 codex image digest, `AGENTS.md`, vendored skills via `scripts/vendor-factory-skills.sh`). The arm64 build succeeds locally; git, curl, yamllint, shellcheck and codex are present. The Matt Pocock skills already ship Codex format (`agents/openai.yaml`).
+- `helm` and `kubeconform` are not in Alpine 3.22's repos, so the image lacks them; ticket 16 must fetch release binaries.
+- Skills/AGENTS.md are baked at `/data/codex/` (and `/opt/factory/`); whether the harness reads that path is unverified, and `/data/codex` may be shadowed by a mounted volume.
+- `deploy/factory-spike/coder-spike.yaml` (Harness, EgressPolicy, Agent) passes `kubectl apply --dry-run=server`. `scripts/factory-spike-coder.sh <image@digest>` runs the probes.
+
+Next: `docker login ghcr.io` (PAT with write:packages), `scripts/build-factory-harness.sh`, make the package pullable, then the spike script; tick the criteria above from its output.
