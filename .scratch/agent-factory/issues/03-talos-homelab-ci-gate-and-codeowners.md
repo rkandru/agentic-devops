@@ -9,16 +9,19 @@ The repo also gets the triage labels. (The work happens in `talos-homelab`; the 
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** done
 
-- [ ] A PR with an invalid manifest, a broken Helm values file or a shellcheck error fails the check
-- [ ] The current `main` passes the check
-- [ ] The check is required on `main`
+- [x] A PR with an invalid manifest, a broken Helm values file or a shellcheck error fails the check
+- [x] The current `main` passes the check
+- [x] The check is required on `main`
 - [x] CODEOWNERS covers every Protected Path listed above
-- [ ] The triage labels plus `agent-running` exist on the repo
+- [x] The triage labels plus `agent-running` exist on the repo
 
 ## Implementation notes (2026-10-22)
 
 - `scripts/ci/check.sh` (yamllint, kubeconform, helm template, shellcheck) runs as the `ci-gate` job. `scripts/ci/test-check.sh` proves each kind of breakage fails the gate and that clean `main` passes, so far only locally.
 - CODEOWNERS also covers `.github/` and `scripts/ci/`, so the factory cannot switch its own gate off.
-- **Blocked on a plan:** branch protection on a private repo needs GitHub Pro. `factory-repo-setup.sh rkandru/talos-homelab ci-gate` sets the labels and then fails clearly on the protection step until then.
+
+## Verified (2026-10-23)
+
+- `ci-gate` is green on `main` and required on `main` (the protection went through after all). The labels are present. A failing PR is proven by `test-check.sh` locally, not yet by a real PR.

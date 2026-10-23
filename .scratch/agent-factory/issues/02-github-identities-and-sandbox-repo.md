@@ -7,14 +7,14 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** done
 
-- [ ] The GitHub App exists with exactly the permissions above and is installed only on the two repos
-- [ ] The read-only token has Contents read only, on only the two repos
-- [ ] `factory-sandbox` has a required CI check on `main` that passes on the default branch
-- [ ] `factory-sandbox` has the triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`) plus `agent-running`
-- [ ] `factory-sandbox` has a minimal Factory Contract (the image reference can be a placeholder until ticket 06)
-- [ ] The App private key and the read-only token are available to the secrets script from ticket 01
+- [x] The GitHub App exists with exactly the permissions above and is installed only on the two repos
+- [x] The read-only token has Contents read only, on only the two repos
+- [x] `factory-sandbox` has a required CI check on `main` that passes on the default branch
+- [x] `factory-sandbox` has the triage labels (`needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`) plus `agent-running`
+- [x] `factory-sandbox` has a minimal Factory Contract (the image reference can be a placeholder until ticket 06)
+- [x] The App private key and the read-only token are available to the secrets script from ticket 01
 
 ## Implementation notes (2026-10-22)
 
@@ -22,3 +22,9 @@
 - **Deviation: no machine user.** GitHub cannot give another personal account a fine-grained read-only token on `rkandru/*` repos. The read token is the operator's own fine-grained token (Contents: read, these two repos). See the ADR 0003 phase 1 note.
 - **`factory-sandbox` is public**, so branch protection works on GitHub Free. Anyone can comment there, and comments reach the Coder's first Turn. Only triagers can add `ready-for-agent`.
 - The Factory Contract is `factory-contract.yaml` at the repo root (draft schema; ticket 10 fixes it). Its image is empty until ticket 06.
+
+## Verified (2026-10-23)
+
+- As the App: `rkandru-agent-factory` has actions/checks read, contents/issues/pull_requests write (plus the implicit metadata read), and its one installation lists exactly `talos-homelab` and `factory-sandbox`.
+- The read token gets 200 on both repos, 404 on `agentic-devops` and 403 on a write.
+- `factory-sandbox`: public, `ci-gate` required on `main` and green, all six labels present.

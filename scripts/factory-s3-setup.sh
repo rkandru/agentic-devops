@@ -47,7 +47,7 @@ print(json.dumps({"Rules": [r for r in theirs if r.get("ID") not in ids] + ours}
 EOF
 )"
 aws s3api put-bucket-lifecycle-configuration --bucket "${BUCKET}" \
-  --lifecycle-configuration "${merged}"
+  --lifecycle-configuration "${merged}" >/dev/null
 echo "lifecycle rules applied to s3://${BUCKET}:"
 # shellcheck disable=SC2016 # backticks are a JMESPath literal, not a subshell
 aws s3api get-bucket-lifecycle-configuration --bucket "${BUCKET}" \

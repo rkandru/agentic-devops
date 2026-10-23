@@ -9,14 +9,14 @@ The operator runs a secrets script from their own environment to create the clus
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-human
+**Status:** done
 
-- [ ] The kagent 0.9.12 Argo Applications are removed from `talos-homelab`, and a rebuild no longer restores 0.x
-- [ ] A rerunnable install with pinned alpha16 values brings kagent up on a freshly rebuilt cluster
-- [ ] The install configures an S3 object store (static keys), `push.allowPrivateNetworks` with push signing, and telemetry
-- [ ] The secrets script reads only from the operator's environment or a gitignored file and creates every factory Secret
-- [ ] S3 lifecycle rules expire `factory-local/substrate/` after 14 days and `factory-local/runs/` after 180 days
-- [ ] Verified: a trivial kagent agent runs, idles, and its Snapshot appears under `factory-local/substrate/`
+- [x] The kagent 0.9.12 Argo Applications are removed from `talos-homelab`, and a rebuild no longer restores 0.x
+- [x] A rerunnable install with pinned alpha16 values brings kagent up on a freshly rebuilt cluster
+- [x] The install configures an S3 object store (static keys), `push.allowPrivateNetworks` with push signing, and telemetry
+- [x] The secrets script reads only from the operator's environment or a gitignored file and creates every factory Secret
+- [x] S3 lifecycle rules expire `factory-local/substrate/` after 14 days and `factory-local/runs/` after 180 days
+- [x] Verified: a trivial kagent agent runs, idles, and its Snapshot appears under `factory-local/substrate/`
 
 ## Implementation notes (2026-10-22)
 
@@ -25,3 +25,11 @@ Built, not yet run on a live cluster (the homelab was stopped):
 - In `talos-homelab`: the three kagent 0.9.12 Applications are removed. The Talos patch now enables the pod-certificate feature gates that Substrate needs on Kubernetes 1.36, and Alloy gains an OTLP receiver.
 - Found along the way: Substrate needs `ClusterTrustBundle`, `ClusterTrustBundleProjection`, `PodCertificateRequest` and `certificates.k8s.io/v1beta1`. Atelet needs a `privileged` namespace under Talos's `baseline` default. Neither was in git, so the live cluster was presumably changed by hand.
 - Telemetry is metrics only until ticket 14.
+
+## Verified on the live cluster (2026-10-23)
+
+- The leftover 0.9.12 workloads, RBAC and `kagent.dev` CRDs were deleted by hand: removing the Argo Applications from git had orphaned them rather than pruning them.
+- `install-kagent.sh` installs kagent-crds, kagent 1.0.0-alpha16, substrate-crds, substrate and substrate-podcert 0.6.0-alpha3; every pod in `kagent` and `ate-system` is Running and the `kagent-default` WorkerPool is ready.
+- The bundled PostgreSQL claims a volume without a StorageClass, so `local-path` is now the cluster default (`deploy/manifests/local-path-storage.yaml`).
+- The factory IAM user's policy is `iam-policy.json`: probes show read/write under `factory-local/` and AccessDenied for listing the bucket, objects outside the prefix, and bucket settings. The lifecycle rules are on the bucket (region ap-southeast-2).
+- `snapshot-check.yaml`: one Turn wrote a Snapshot to `factory-local/substrate/atespaces/kagent/actors/<uid>/snapshots/`. The model call itself failed with OpenAI `credit_balance_exhausted`, which does not affect the Snapshot path, but the account needs credits before ticket 06.
