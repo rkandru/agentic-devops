@@ -78,3 +78,13 @@ The bucket stays in ap-southeast-2: an AWS Organizations SCP denies creating buc
 - **Correction to the note above:** the Snapshot is not tiny. It holds a ~51 MB `pages.img.zstd` (the sandbox memory image) plus ~195 KB of filesystem. The 11-20s `persist` time is therefore mostly upload volume to Sydney, not request round trips. A nearer region helps but does not remove the cost.
 - **A failed suspend leaks the worker slot.** After a persist timeout the Session stays unsettled (it cannot be deleted either), and every new Session fails with `ResumeActor ... no worker has room for the actor` (`AssignWorker`). `kubectl rollout restart deploy/kagent-default` cleared it. The Dispatcher (tickets 09, 11) must treat this as a Run error and the runbook needs the restart.
 - **Memory:** pod usage stayed under ~400Mi of the 2Gi limit.
+
+## Other things that went wrong along the way (2026-10-23)
+
+- **A GitHub token was pasted into the chat** to test a private clone. It was only put into the cluster Secret (never a file or commit), and the operator's own token was restored with `scripts/factory-secrets.sh`, but the pasted token is in the session transcript and should be revoked.
+- **Hand-made cluster state not in git:** metrics-server (v0.7.2, `--kubelet-insecure-tls`) and the spike Harness, Agent and EgressPolicy. A rebuild will not bring them back; metrics-server belongs in `talos-homelab`.
+- **Recovery from a wedged worker:** `kubectl -n kagent rollout restart deploy/kagent-default`. Deleting the stuck Sessions is refused while runtime work is unsettled.
+- **The IAM policy is named `agnetic-factory-s3`** (typo). `scripts/factory-s3-move.sh` hard-codes that ARN, overridable with `FACTORY_IAM_POLICY_ARN`.
+- **`scripts/factory-spike-coder.sh` first run failed** on two of its own bugs (waiting on the Harness, which has no `Ready` condition, and a Session-id regex that matched table borders). Both are fixed.
+- **The unresolved whole-filesystem token grep** (8 matches, likely the prompt text in Codex's transcript) is still not explained.
+- **Agent tooling blocked some actions** (reading `~/.secrets`, a write probe against GitHub, AWS bucket and IAM changes); those were left to the operator.
