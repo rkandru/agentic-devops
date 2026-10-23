@@ -25,6 +25,16 @@ config:
         protocol: grpc
       captureContent: false
 
+providers:
+  openAI:
+    # The model behind default-model-config, which the factory's agents use.
+    # The chart's own default is gpt-4.1-mini.
+    model: gpt-6-luna
+    # gpt-6-luna fails with a bare 400 through kagent's Chat Completions path
+    # and works through the Responses API (tested 2026-10-23).
+    config:
+      apiFormat: responses
+
 controller:
   push:
     signing:

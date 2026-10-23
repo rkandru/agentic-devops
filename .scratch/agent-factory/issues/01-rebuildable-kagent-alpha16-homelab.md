@@ -32,4 +32,5 @@ Built, not yet run on a live cluster (the homelab was stopped):
 - `install-kagent.sh` installs kagent-crds, kagent 1.0.0-alpha16, substrate-crds, substrate and substrate-podcert 0.6.0-alpha3; every pod in `kagent` and `ate-system` is Running and the `kagent-default` WorkerPool is ready.
 - The bundled PostgreSQL claims a volume without a StorageClass, so `local-path` is now the cluster default (`deploy/manifests/local-path-storage.yaml`).
 - The factory IAM user's policy is `iam-policy.json`: probes show read/write under `factory-local/` and AccessDenied for listing the bucket, objects outside the prefix, and bucket settings. The lifecycle rules are on the bucket (region ap-southeast-2).
-- `snapshot-check.yaml`: one Turn wrote a Snapshot to `factory-local/substrate/atespaces/kagent/actors/<uid>/snapshots/`. The model call itself failed with OpenAI `credit_balance_exhausted`, which does not affect the Snapshot path, but the account needs credits before ticket 06.
+- `snapshot-check.yaml`: one Turn answered "pong" and wrote a Snapshot to `factory-local/substrate/atespaces/kagent/actors/<uid>/snapshots/`.
+- The default model is `gpt-6-luna` (`kagent-values.yaml`). Through kagent it needs `apiFormat: responses`: on Chat Completions it fails with a bare 400 Bad Request, while `gpt-5.4` works on either.
