@@ -11,13 +11,13 @@ When invoked by hand with a Ticket-shaped message, the Coder clones `factory-san
 
 **Status:** ready-for-human
 
-- [ ] The custom digest-pinned image is accepted by the codex Harness on alpha16
-- [ ] Inside the sandbox, `git clone` of the private `talos-homelab` works, and the token is not visible anywhere in the sandbox environment or filesystem
-- [ ] Egress to any host outside the EgressPolicy is refused
-- [ ] The model call goes over the Responses API, and the run completes
-- [ ] The Coder's commits survive a suspend/resume of the Session (Snapshot present in S3)
-- [ ] The toolchain runs under gVisor on the arm64 node within its memory
-- [ ] Findings that contradict the 1.x docs (written for alpha17) are recorded on this ticket
+- [x] The custom digest-pinned image is accepted by the codex Harness on alpha16
+- [x] Inside the sandbox, `git clone` of the private `talos-homelab` works, and the token is not visible anywhere in the sandbox environment or filesystem
+- [x] Egress to any host outside the EgressPolicy is refused
+- [x] The model call goes over the Responses API, and the run completes
+- [x] The Coder's commits survive a suspend/resume of the Session (Snapshot present in S3)
+- [x] The toolchain runs under gVisor on the arm64 node within its memory
+- [x] Findings that contradict the 1.x docs (written for alpha17) are recorded on this ticket
 
 ## Note from ticket 02 (2026-10-22)
 
@@ -69,3 +69,12 @@ Findings that contradict the 1.x docs / my assumptions:
 - **Likely cause:** S3 latency. The bucket is in ap-southeast-2 and the objects are tiny, so the time is round trips, not bytes. No timeout setting found in the kagent or substrate charts.
 - **Options (not done):** a bucket in a region near the homelab; or a run-level retry when a Turn is rejected with "retry after the session becomes available". Ticket 09 (restart recovery) and 11 (run limits) must treat a stuck Session as a Run error.
 - **S3 Snapshot after resume:** still open. Snapshot objects are keyed by tag UUID, not Session id.
+
+## Resume test with the Sydney bucket kept (2026-10-23)
+
+The bucket stays in ap-southeast-2: an AWS Organizations SCP denies creating buckets in ap-south-1, and moving it needs IAM and bucket changes the operator has to run (`scripts/factory-s3-move.sh`, unused).
+
+- **Commit survives suspend/resume, with the Snapshot in S3: yes.** A fresh Session ran four Turns (clone + commit, then three reads); the commit was present after every suspend/resume. Its actor's objects are under `factory-local/substrate/atespaces/kagent/actors/<actor-uid>/snapshots/<id>/`.
+- **Correction to the note above:** the Snapshot is not tiny. It holds a ~51 MB `pages.img.zstd` (the sandbox memory image) plus ~195 KB of filesystem. The 11-20s `persist` time is therefore mostly upload volume to Sydney, not request round trips. A nearer region helps but does not remove the cost.
+- **A failed suspend leaks the worker slot.** After a persist timeout the Session stays unsettled (it cannot be deleted either), and every new Session fails with `ResumeActor ... no worker has room for the actor` (`AssignWorker`). `kubectl rollout restart deploy/kagent-default` cleared it. The Dispatcher (tickets 09, 11) must treat this as a Run error and the runbook needs the restart.
+- **Memory:** pod usage stayed under ~400Mi of the 2Gi limit.
