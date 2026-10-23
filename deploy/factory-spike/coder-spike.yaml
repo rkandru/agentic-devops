@@ -31,10 +31,12 @@ spec:
     - origin: https://github.com
       authentication:
         header: Authorization
-        prefix: "Bearer "
+        # git over HTTPS rejects Bearer (401); it needs Basic with
+        # base64("x-access-token:<token>"), kept in the git-basic key.
+        prefix: "Basic "
         secretKeyRef:
           name: factory-github-read
-          key: token
+          key: git-basic
     - origin: https://ghcr.io
 ---
 apiVersion: api.kagent.dev/v1alpha3

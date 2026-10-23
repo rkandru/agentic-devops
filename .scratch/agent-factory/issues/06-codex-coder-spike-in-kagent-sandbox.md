@@ -53,3 +53,11 @@ Findings that contradict the 1.x docs / my assumptions:
 5. The repo is cloned at the path the Coder chooses; the prompt must fix it.
 
 **Status stays `ready-for-human`** until the token-in-files, private-clone, S3-after-resume and memory checks are done.
+
+## Follow-up: private clone and token visibility (2026-10-23)
+
+- **Private clone with injection: yes.** `git -c http.extraHeader="Authorization: placeholder" clone https://github.com/rkandru/agentic-devops` works from the sandbox (a private repo).
+- **Token not visible: yes for the places that matter.** Counts of 0 for: env vars matching token/authorization/bearer, token or Basic-credential patterns under the clone's `.git`, `http.extraHeader` config entries, and `x-access-token` in `.git`, `/root`, `/home`. (The earlier whole-filesystem grep was inconclusive, see above.)
+- **New finding: git over HTTPS needs `Basic`, not `Bearer`.** `Authorization: Bearer <pat>` gets 401 on `info/refs` and git then asks for a username; `Basic base64("x-access-token:<pat>")` gets 200. The EgressPolicy therefore uses `prefix: "Basic "` and a `git-basic` key in `factory-github-read`, which `scripts/factory-secrets.sh` now derives from the token.
+- A recreated EgressPolicy picks up Secret changes; I did not test whether an in-place Secret change alone is enough.
+- Remaining open: S3 Snapshot tied to a resume, WorkerPool memory under load, the 30s suspend timeout seen once.

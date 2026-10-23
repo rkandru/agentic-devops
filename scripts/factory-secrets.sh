@@ -88,7 +88,13 @@ apply_secret factory factory-github-app \
 # repos only; ADR 0003's phase 1 note says why it is not a machine user's).
 # kagent's egress gateway injects it into the Coder's git requests, so it
 # lives next to the Coder, never inside the sandbox.
-apply_secret kagent factory-github-read token=FACTORY_GITHUB_READ_TOKEN
+# git over HTTPS rejects "Bearer"; the egress policy sends
+# "Basic " + base64("x-access-token:<token>"), so keep that form ready (ticket 06).
+if [ -n "${FACTORY_GITHUB_READ_TOKEN:-}" ]; then
+  FACTORY_GITHUB_READ_BASIC="$(printf 'x-access-token:%s' "${FACTORY_GITHUB_READ_TOKEN}" | base64 | tr -d '\n')"
+fi
+apply_secret kagent factory-github-read token=FACTORY_GITHUB_READ_TOKEN \
+  git-basic=FACTORY_GITHUB_READ_BASIC
 
 # Push-callback signing key: an unencrypted PKCS#8 Ed25519 key, the format
 # kagent's controller.push.signing.secretName expects. Generated, not supplied.
