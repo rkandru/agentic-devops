@@ -1,0 +1,38 @@
+package dispatcher
+
+import "time"
+
+// Label names the Dispatcher drives.
+const (
+	LabelReady   = "ready-for-agent"
+	LabelRunning = "agent-running"
+)
+
+// RepoConfig opts one repository in to the factory.
+type RepoConfig struct {
+	// Name is "owner/name".
+	Name string
+	// Agent is the kagent Agent that Coders for this repo run on.
+	Agent string
+}
+
+// RunLimits bound a Run (spec: 60 minutes active, 3 CI Rounds).
+type RunLimits struct {
+	ActiveTime time.Duration
+	CIRounds   int
+}
+
+// Config is the Dispatcher's configuration.
+type Config struct {
+	Repos         []RepoConfig
+	SweepInterval time.Duration
+	Limits        RunLimits
+}
+
+// DefaultConfig returns the phase 1 homelab defaults.
+func DefaultConfig() Config {
+	return Config{
+		SweepInterval: 60 * time.Second,
+		Limits:        RunLimits{ActiveTime: 60 * time.Minute, CIRounds: 3},
+	}
+}

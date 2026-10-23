@@ -15,10 +15,24 @@ This ticket also builds Seam 1, the test harness every later Dispatcher ticket u
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Through Seam 1, a Ready Ticket on the fake Forge is claimed: its label becomes `agent-running` and a comment names the Run
-- [ ] The scripted Coder receives a first Turn containing the Run token, Ticket content, comment thread, repo, base commit and Run Limits
-- [ ] A Ticket without the `ready-for-agent` label, or on a repo that isn't opted in, is never claimed
-- [ ] Tests assert only on externally visible outcomes (labels, comments, Turns received), never on tables or internal state
-- [ ] The sweep interval and the opted-in repos are configurable
+- [x] Through Seam 1, a Ready Ticket on the fake Forge is claimed: its label becomes `agent-running` and a comment names the Run
+- [x] The scripted Coder receives a first Turn containing the Run token, Ticket content, comment thread, repo, base commit and Run Limits
+- [x] A Ticket without the `ready-for-agent` label, or on a repo that isn't opted in, is never claimed
+- [x] Tests assert only on externally visible outcomes (labels, comments, Turns received), never on tables or internal state
+- [x] The sweep interval and the opted-in repos are configurable
+
+## Implementation notes (2026-10-23)
+
+Built in `src/factory-dispatcher/` (Go 1.27, pgx, testcontainers; all MIT/Apache):
+- `dispatcher/`: the three ports plus `Clock` and `Store` (`ports.go`), `Config` (opted-in repos with their kagent Agent, sweep interval, Run Limits), `Sweep` (claim), `Serve` (sweep on an interval) and the first-Turn text (`turn.go`).
+- `postgres/`: the `Store` on the Dispatcher's own database. A partial unique index allows one unfinished Run per Ticket.
+- `dispatchertest/`: Seam 1: `FakeForge` (real on-disk git repo per repo), `ScriptedCoder` (records Turns), `MemStore`, `FakeClock`, and a shared Postgres container with one database per test.
+- Tests (`go test ./...`, about 4s, needs Docker) assert only on labels, comments and Turns received. The label and opted-in-repo guards were checked by mutation.
+- Not in this ticket: a `main` and the real GitHub, kagent and S3 adapters (tickets 05, 07, 13).
+
+Review findings left for later tickets:
+- **Ticket 09:** a crash between recording the Run and sending the first Turn leaves a `claimed` Run that later sweeps skip, so its first Turn is never sent. Restart recovery must resume `claimed` Runs.
+- `FakeForge.ListTickets` does the label filtering itself, so the "never claimed without the label" test proves the fake as much as the Dispatcher. If the real Forge adapter filters differently, add a guard in `Sweep`.
+- `Serve` does its first sweep one interval after start, not at start.

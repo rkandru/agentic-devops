@@ -1,0 +1,135 @@
+package dispatchertest
+
+import (
+	"context"
+	"fmt"
+	"os/exec"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/rkandru/agentic-devops/src/factory-dispatcher/dispatcher"
+)
+
+// FakeForge is a Forge whose repositories are real git repositories on disk,
+// so later tickets can apply and push real Submissions. Tickets, labels and
+// comments live in memory.
+type FakeForge struct {
+	mu      sync.Mutex
+	repoDir map[string]string
+	tickets map[string]*dispatcher.Ticket
+	// Comments posted by the Dispatcher, in order, keyed "repo#number".
+	posted map[string][]string
+}
+
+// NewFakeForge returns an empty forge.
+func NewFakeForge() *FakeForge {
+	return &FakeForge{
+		repoDir: map[string]string{},
+		tickets: map[string]*dispatcher.Ticket{},
+		posted:  map[string][]string{},
+	}
+}
+
+// AddRepo creates a git repository with one commit and returns that commit.
+func (f *FakeForge) AddRepo(t *testing.T, name string) string {
+	t.Helper()
+	dir := t.TempDir()
+	git := func(args ...string) string {
+		cmd := exec.Command("git", append([]string{"-C", dir,
+			"-c", "user.name=fixture", "-c", "user.email=fixture@example.com"}, args...)...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q", "-b", "main")
+	git("commit", "-q", "--allow-empty", "-m", "initial")
+	f.mu.Lock()
+	f.repoDir[name] = dir
+	f.mu.Unlock()
+	return git("rev-parse", "HEAD")
+}
+
+// AddTicket puts a Ticket on the forge.
+func (f *FakeForge) AddTicket(t dispatcher.Ticket) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	cp := t
+	f.tickets[key(t.Repo, t.Number)] = &cp
+}
+
+// Ticket returns the Ticket as it stands now, for assertions.
+func (f *FakeForge) Ticket(repo string, number int) dispatcher.Ticket {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return *f.tickets[key(repo, number)]
+}
+
+// Posted returns the comments the Dispatcher has posted on a Ticket.
+func (f *FakeForge) Posted(repo string, number int) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.posted[key(repo, number)]...)
+}
+
+func key(repo string, number int) string { return fmt.Sprintf("%s#%d", repo, number) }
+
+// ListTickets implements dispatcher.Forge.
+func (f *FakeForge) ListTickets(_ context.Context, repo, label string) ([]dispatcher.Ticket, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []dispatcher.Ticket
+	for _, t := range f.tickets {
+		if t.Repo == repo && t.HasLabel(label) {
+			out = append(out, *t)
+		}
+	}
+	return out, nil
+}
+
+// ReplaceLabel implements dispatcher.Forge.
+func (f *FakeForge) ReplaceLabel(_ context.Context, repo string, number int, remove, add string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	t, ok := f.tickets[key(repo, number)]
+	if !ok {
+		return fmt.Errorf("no ticket %s#%d", repo, number)
+	}
+	var labels []string
+	for _, l := range t.Labels {
+		if l != remove {
+			labels = append(labels, l)
+		}
+	}
+	t.Labels = append(labels, add)
+	return nil
+}
+
+// Comment implements dispatcher.Forge.
+func (f *FakeForge) Comment(_ context.Context, repo string, number int, body string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	k := key(repo, number)
+	if _, ok := f.tickets[k]; !ok {
+		return fmt.Errorf("no ticket %s#%d", repo, number)
+	}
+	f.posted[k] = append(f.posted[k], body)
+	return nil
+}
+
+// DefaultBranchHead implements dispatcher.Forge.
+func (f *FakeForge) DefaultBranchHead(_ context.Context, repo string) (string, error) {
+	f.mu.Lock()
+	dir, ok := f.repoDir[repo]
+	f.mu.Unlock()
+	if !ok {
+		return "", fmt.Errorf("no repo %s", repo)
+	}
+	out, err := exec.Command("git", "-C", dir, "rev-parse", "main").Output()
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
