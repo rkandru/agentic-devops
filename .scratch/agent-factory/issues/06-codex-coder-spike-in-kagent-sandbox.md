@@ -32,3 +32,24 @@ Built and validated offline; **not yet run live** (no GHCR push credential in th
 - `deploy/factory-spike/coder-spike.yaml` (Harness, EgressPolicy, Agent) passes `kubectl apply --dry-run=server`. `scripts/factory-spike-coder.sh <image@digest>` runs the probes.
 
 Next: `docker login ghcr.io` (PAT with write:packages), `scripts/build-factory-harness.sh`, make the package pullable, then the spike script; tick the criteria above from its output.
+
+## Live run (2026-10-23)
+
+Image `ghcr.io/rkandru/factory-harness@sha256:f5943fde258ddafbaa9b6b4d9a3c94fed615fb369af66f1380fa877b3ce41e34` (arm64 + amd64, public).
+
+- **Custom digest-pinned image accepted: yes.** Agent `Ready` ("ActorTemplate golden snapshot is ready"). Note a Harness has no `Ready` condition; wait on the Agent.
+- **Model call over Responses: yes.** Turns complete via `default-model-config` (`apiFormat: responses`).
+- **Clone + commit under the durable workspace: yes.** Cloned `talos-homelab`, ran `yamllint`, committed. A fresh Session kept the commit across three Turns (each ends in a suspend/resume).
+- **Egress outside the policy refused: yes**, as DNS failure (`curl: (6) Could not resolve host: example.com`).
+- **Token not in env: yes** (0 env vars match). **Files: NOT established.** A grep for `github_pat_|ghp_|sk-` found 8 files, but the probe text itself contains those strings and Codex stores its transcript under `/data/codex`, so the matches are probably the prompt. The path listing timed out. Re-test with a probe that does not contain the literals. Also, `talos-homelab` is public, so a successful clone does not prove injection works; a private repo is needed (the read token covers only the two public repos).
+- **Snapshot in S3: partly.** Objects exist under `factory-local/substrate/`; not tied to the resume check for the new Session.
+- **gVisor memory: not measured** (no metrics API on the cluster; no OOM events seen).
+
+Findings that contradict the 1.x docs / my assumptions:
+1. `EgressPolicy` for `api.openai.com` conflicts with the grant kagent already makes for the ModelConfig (`EgressGrantConflict`, new grants held). Do not list it.
+2. `/data/codex` is a mounted volume, so skills and `AGENTS.md` baked there are invisible. They are visible at `/opt/factory`. The skills root must be set another way (ticket 16/10).
+3. The model refuses prompts that ask it to dump `env` or grep for secrets; probes must be phrased as counts.
+4. One Session's suspend hit `DeadlineExceeded` (30s checkpoint) after the third Turn and the Session then refused input (`FailedPrecondition`). Not reproduced on a fresh Session; needs watching.
+5. The repo is cloned at the path the Coder chooses; the prompt must fix it.
+
+**Status stays `ready-for-human`** until the token-in-files, private-clone, S3-after-resume and memory checks are done.

@@ -5,7 +5,7 @@ set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 image="${FACTORY_HARNESS_IMAGE:-ghcr.io/rkandru/factory-harness}"
 tag="${1:-spike}"
+meta="$(mktemp)"; trap 'rm -f "${meta}"' EXIT
 docker buildx build --platform linux/arm64,linux/amd64 --push \
-  -t "${image}:${tag}" --metadata-file /dev/stdout "${here}/deploy/factory-harness" \
-  | tee /dev/stderr | grep -o '"containerimage.digest": *"[^"]*"' | cut -d'"' -f4 \
-  | sed "s|^|${image}@|"
+  -t "${image}:${tag}" --metadata-file "${meta}" "${here}/deploy/factory-harness" >&2
+echo "${image}@$(sed -n 's/.*"containerimage.digest": *"\([^"]*\)".*/\1/p' "${meta}")"

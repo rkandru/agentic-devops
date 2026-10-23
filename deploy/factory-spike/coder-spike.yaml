@@ -18,7 +18,9 @@ spec:
 ---
 # Credentials are injected at egress; none of these Secrets is mounted in the
 # sandbox. git is told to send a placeholder Authorization header (AGENTS.md)
-# which the gateway replaces for github.com.
+# which the gateway replaces for github.com. api.openai.com is not listed:
+# kagent already grants it, with the key, for the ModelConfig, and a second
+# grant is an EgressGrantConflict (alpha16).
 apiVersion: api.kagent.dev/v1alpha3
 kind: EgressPolicy
 metadata:
@@ -33,13 +35,6 @@ spec:
         secretKeyRef:
           name: factory-github-read
           key: token
-    - origin: https://api.openai.com
-      authentication:
-        header: Authorization
-        prefix: "Bearer "
-        secretKeyRef:
-          name: factory-openai
-          key: OPENAI_API_KEY
     - origin: https://ghcr.io
 ---
 apiVersion: api.kagent.dev/v1alpha3

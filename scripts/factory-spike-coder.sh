@@ -13,11 +13,11 @@ case "${image}" in *@sha256:*) ;; *) echo "image must be digest-pinned" >&2; exi
 
 sed -e "s|FACTORY_S3_BUCKET|${FACTORY_S3_BUCKET}|" -e "s|HARNESS_IMAGE|${image}|" \
   "${here}/deploy/factory-spike/coder-spike.yaml" | kubectl apply -f -
-kubectl -n kagent wait --for=condition=Ready harness/coder-spike --timeout=300s || true
+kubectl -n kagent wait --for=condition=Ready agent/coder-spike --timeout=300s
 kubectl port-forward -n kagent svc/kagent-controller 8083:8083 >/dev/null 2>&1 &
 pf=$!; trap 'kill ${pf}' EXIT; sleep 3
 
-sid="$(kagent agent session create --agent coder-spike -n kagent | grep -oE '[0-9a-f-]{36}' | head -1)"
+sid="$(kagent agent session create --agent coder-spike -n kagent | grep -oE "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}" | head -1)"
 echo "session ${sid}"
 invoke() { kagent agent invoke --session "${sid}" -n kagent --task "$1"; }
 
