@@ -121,6 +121,10 @@ apiVersion: storage.k8s.io/v1
 kind: StorageClass
 metadata:
   name: local-path
+  annotations:
+    # The only class on the cluster. kagent install's bundled PostgreSQL
+    # claims a volume without naming a class, so it needs a default.
+    storageclass.kubernetes.io/is-default-class: "true"
 provisioner: rancher.io/local-path
 volumeBindingMode: WaitForFirstConsumer
 reclaimPolicy: Delete
