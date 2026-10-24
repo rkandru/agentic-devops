@@ -241,14 +241,16 @@ func TestSweepingAgainDoesNotStartASecondRun(t *testing.T) {
 // If the relabelling is lost (a crash between the Run being recorded and the
 // label changing), the tracker still shows the Ticket as ready, but its Run is
 // still active, so it must not be claimed again.
-func TestTicketWithAnActiveRunIsNotClaimedAgainWhenTheLabelChangeWasLost(t *testing.T) {
+// Relabelling a running Ticket ready-for-agent takes it back from the Run (it
+// no longer carries agent-running), so the Run is cancelled and a fresh one
+// starts rather than two Runs driving one Ticket.
+func TestRelabellingARunningTicketReadyCancelsItsRunAndStartsAFreshOne(t *testing.T) {
 	w := newWorld(t)
 	w.coder.SetWorking(true) // the Coder is still on its Turn
 	w.forge.AddTicket(readyTicket(7))
 	if err := w.d.Sweep(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	// The label change is lost, as if the Dispatcher crashed before it.
 	if err := w.forge.ReplaceLabel(context.Background(), repo, 7, dispatcher.LabelRunning, dispatcher.LabelReady); err != nil {
 		t.Fatal(err)
 	}
@@ -257,8 +259,11 @@ func TestTicketWithAnActiveRunIsNotClaimedAgainWhenTheLabelChangeWasLost(t *test
 		t.Fatal(err)
 	}
 
-	if n := len(w.coder.Turns()); n != 1 {
-		t.Errorf("coder received %d turns, want 1", n)
+	if got := w.coder.Cancelled(); len(got) != 1 || got[0] != "session-1" {
+		t.Errorf("cancelled sessions = %v, want the first Run's", got)
+	}
+	if n := len(w.coder.Turns()); n != 2 {
+		t.Errorf("coder received %d turns, want 2", n)
 	}
 }
 
@@ -989,4 +994,92 @@ func TestSubmissionThatTouchesAProtectedPathThenPutsItBackIsRejected(t *testing.
 		t.Errorf("rejection %q, want infra/x.yaml refused though the net diff is empty", result.Error)
 	}
 	assertNothingPushed(t, w)
+}
+
+func TestTurnPastTheActiveTimeLimitIsCancelledAndHandedToAHuman(t *testing.T) {
+	w := newWorld(t, func(c *dispatcher.Config) { c.Limits.ActiveTime = 30 * time.Minute })
+	w.forge.AddTicket(readyTicket(7))
+	w.coder.SetWorking(true)
+	sweepTwice(t, w)
+
+	w.clock.Advance(29 * time.Minute)
+	sweepTwice(t, w)
+	if got := w.forge.Ticket(repo, 7); !got.HasLabel(dispatcher.LabelRunning) || len(w.coder.Cancelled()) != 0 {
+		t.Fatalf("labels %v, cancelled %v: a Turn inside its limit must be left alone", got.Labels, w.coder.Cancelled())
+	}
+
+	w.clock.Advance(2 * time.Minute)
+	sweepTwice(t, w)
+
+	comment := w.handedOff(t, 7, dispatcher.LabelHuman)
+	if !strings.Contains(comment, "30 minutes") {
+		t.Errorf("comment %q does not say which limit was hit", comment)
+	}
+	if got := w.coder.Cancelled(); len(got) != 1 || got[0] != "session-1" {
+		t.Errorf("cancelled sessions = %v, want [session-1]", got)
+	}
+	w.artifact(t, w.runPrefix(t, 7)+"result.json")
+}
+
+// cancelled asserts the Run's task was cancelled, its artifacts were kept and
+// the Dispatcher wrote nothing to the Ticket after the pickup comment.
+func (w *world) cancelled(t *testing.T, number int) {
+	t.Helper()
+	if got := w.coder.Cancelled(); len(got) != 1 || got[0] != "session-1" {
+		t.Errorf("cancelled sessions = %v, want [session-1]", got)
+	}
+	if comments := w.forge.Posted(repo, number); len(comments) != 1 {
+		t.Errorf("comments = %q, want only the pickup comment", comments)
+	}
+	var result struct{ Status string }
+	if err := json.Unmarshal([]byte(w.artifact(t, w.runPrefix(t, number)+"result.json")), &result); err != nil || result.Status != "cancelled" {
+		t.Errorf("result.json status = %q (%v), want cancelled", result.Status, err)
+	}
+}
+
+func TestRemovingAgentRunningCancelsTheRunAndChangesNoLabels(t *testing.T) {
+	w := newWorld(t)
+	w.forge.AddTicket(readyTicket(7))
+	w.coder.SetWorking(true)
+	sweepTwice(t, w)
+
+	w.forge.RemoveLabel(repo, 7, dispatcher.LabelRunning)
+	w.forge.AddLabel(repo, 7, "priority")
+	sweepTwice(t, w)
+
+	w.cancelled(t, 7)
+	if got := w.forge.Ticket(repo, 7).Labels; len(got) != 1 || got[0] != "priority" {
+		t.Errorf("labels = %v, want the operator's labels untouched", got)
+	}
+}
+
+func TestClosingTheTicketCancelsTheRun(t *testing.T) {
+	w := newWorld(t)
+	w.forge.AddTicket(readyTicket(7))
+	w.coder.SetWorking(true)
+	sweepTwice(t, w)
+
+	w.forge.Close(repo, 7)
+	sweepTwice(t, w)
+
+	w.cancelled(t, 7)
+	if got := w.forge.Ticket(repo, 7); !got.HasLabel(dispatcher.LabelRunning) {
+		t.Errorf("labels = %v, want them left as the operator closed it", got.Labels)
+	}
+}
+
+func TestCancelledTicketCanBeClaimedAgain(t *testing.T) {
+	w := newWorld(t)
+	w.forge.AddTicket(readyTicket(7))
+	w.coder.SetWorking(true)
+	sweepTwice(t, w)
+	w.forge.RemoveLabel(repo, 7, dispatcher.LabelRunning)
+	sweepTwice(t, w)
+
+	w.forge.AddLabel(repo, 7, dispatcher.LabelReady)
+	sweepTwice(t, w)
+
+	if n := len(w.coder.Turns()); n != 2 {
+		t.Errorf("coder received %d turns, want a second Run to have started", n)
+	}
 }

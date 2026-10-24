@@ -36,9 +36,10 @@ type ScriptedCoder struct {
 	// Failure, if set, makes every Turn end in this error.
 	Failure string
 
-	mu      sync.Mutex
-	turns   []TurnReceived
-	working bool
+	mu        sync.Mutex
+	turns     []TurnReceived
+	working   bool
+	cancelled []string
 }
 
 // SetWorking makes Turns report as still working (or as over again).
@@ -102,4 +103,19 @@ func (c *ScriptedCoder) Transcript(_ context.Context, sessionID string) ([]byte,
 		return nil, fmt.Errorf("no session %q", sessionID)
 	}
 	return []byte(b.String()), nil
+}
+
+// CancelSession records that the Dispatcher cancelled a Session's task.
+func (c *ScriptedCoder) CancelSession(_ context.Context, sessionID string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.cancelled = append(c.cancelled, sessionID)
+	return nil
+}
+
+// Cancelled returns the Sessions the Dispatcher has cancelled, in order.
+func (c *ScriptedCoder) Cancelled() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.cancelled...)
 }

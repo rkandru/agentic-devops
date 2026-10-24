@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"time"
 )
 
 // Dispatcher watches the tracker and starts Runs.
@@ -57,6 +58,9 @@ func (d *Dispatcher) Sweep(ctx context.Context) error {
 			continue
 		}
 		for _, t := range tickets {
+			if t.Closed {
+				continue
+			}
 			if err := d.claim(ctx, rc, t); err != nil {
 				errs = append(errs, fmt.Errorf("claim %s#%d: %w", t.Repo, t.Number, err))
 			}
@@ -95,7 +99,7 @@ func (d *Dispatcher) claim(ctx context.Context, rc RepoConfig, t Ticket) error {
 	if err != nil {
 		return d.handOffError(ctx, run, fmt.Sprintf("The Session could not be started: %v", err))
 	}
-	return d.store.SetImplementing(ctx, run.ID, sessionID)
+	return d.store.SetImplementing(ctx, run.ID, sessionID, d.clock.Now())
 }
 
 // refuseToClaim leaves a Ticket ready-for-agent because its repo has no usable
@@ -126,15 +130,25 @@ func (d *Dispatcher) reconcileRuns(ctx context.Context) error {
 		if run.SessionID == "" {
 			continue // still being claimed
 		}
-		status, err := d.runtime.TurnStatus(ctx, run.SessionID)
+		// A Ticket that cannot be read does not stop the other checks, and a
+		// Session that cannot be read does not stop the operator.
+		stopped, err := d.operatorStopped(ctx, run)
 		if err != nil {
+			errs = append(errs, fmt.Errorf("read ticket of %s: %w", run.ID, err))
+		}
+		status, err := d.runtime.TurnStatus(ctx, run.SessionID)
+		if err != nil && !stopped {
 			errs = append(errs, fmt.Errorf("turn status of %s: %w", run.ID, err))
 			continue
 		}
-		switch status.State {
-		case TurnEnded:
+		switch {
+		case stopped:
+			err = d.cancelByOperator(ctx, run)
+		case status.State == TurnWorking && d.overActiveTime(run):
+			err = d.cancelOverLimit(ctx, run)
+		case status.State == TurnEnded:
 			err = d.handOffError(ctx, run, "Its Turn ended without a valid Run Result.")
-		case TurnFailed:
+		case status.State == TurnFailed:
 			err = d.handOffError(ctx, run, fmt.Sprintf("Its Turn ended in an error: %s", status.Error))
 		}
 		if err != nil {
@@ -142,6 +156,53 @@ func (d *Dispatcher) reconcileRuns(ctx context.Context) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// operatorStopped reports whether the operator has taken the Ticket back, by
+// removing agent-running or closing it.
+func (d *Dispatcher) operatorStopped(ctx context.Context, run Run) (bool, error) {
+	t, err := d.forge.GetTicket(ctx, run.Repo, run.TicketNumber)
+	if err != nil {
+		return false, err
+	}
+	return t.Closed || !t.HasLabel(LabelRunning), nil
+}
+
+// cancelByOperator cancels the Run's task and ends the Run, keeping its
+// artifacts. The Ticket is the operator's again, so nothing is written to it.
+func (d *Dispatcher) cancelByOperator(ctx context.Context, run Run) error {
+	if err := d.runtime.CancelSession(ctx, run.SessionID); err != nil {
+		return fmt.Errorf("cancel: %w", err)
+	}
+	transcript, err := d.runtime.Transcript(ctx, run.SessionID)
+	if err != nil {
+		transcript = []byte(fmt.Sprintf("transcript unavailable: %v\n", err)) // a cancelled task may have none
+	}
+	return d.record(ctx, run, RunCancelled, runResult{Status: "cancelled", Summary: "The operator removed agent-running or closed the Ticket."}, transcript)
+}
+
+// overActiveTime reports whether the Run's current Turn has been going longer
+// than the active-time Run Limit. A zero limit means no limit.
+func (d *Dispatcher) overActiveTime(run Run) bool {
+	limit := d.cfg.Limits.ActiveTime
+	return limit > 0 && !run.TurnStartedAt.IsZero() && d.clock.Now().Sub(run.TurnStartedAt) > limit
+}
+
+// cancelOverLimit cancels a Turn that has run too long and hands the Ticket to
+// a human.
+func (d *Dispatcher) cancelOverLimit(ctx context.Context, run Run) error {
+	if err := d.runtime.CancelSession(ctx, run.SessionID); err != nil {
+		return fmt.Errorf("cancel: %w", err)
+	}
+	return d.handOffError(ctx, run, fmt.Sprintf("Its Turn passed the Run Limit of %s of active time and was cancelled.",
+		describeDuration(d.cfg.Limits.ActiveTime)))
+}
+
+func describeDuration(d time.Duration) string {
+	if d%time.Minute == 0 {
+		return fmt.Sprintf("%d minutes", int(d.Minutes()))
+	}
+	return d.String()
 }
 
 // handOffError hands a Run that has no Run Result of its own to a human.

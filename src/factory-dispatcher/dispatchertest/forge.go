@@ -113,7 +113,7 @@ func (f *FakeForge) ListTickets(_ context.Context, repo, label string) ([]dispat
 	defer f.mu.Unlock()
 	var out []dispatcher.Ticket
 	for _, t := range f.tickets {
-		if t.Repo == repo && t.HasLabel(label) {
+		if t.Repo == repo && !t.Closed && t.HasLabel(label) {
 			out = append(out, *t)
 		}
 	}
@@ -377,4 +377,34 @@ func (f *FakeForge) Bundle(t *testing.T, repo, base string, commits ...Commit) [
 		t.Fatal(err)
 	}
 	return data
+}
+
+// RemoveLabel removes a label from a Ticket, as an operator would.
+func (f *FakeForge) RemoveLabel(repo string, number int, label string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	t := f.tickets[key(repo, number)]
+	var labels []string
+	for _, l := range t.Labels {
+		if l != label {
+			labels = append(labels, l)
+		}
+	}
+	t.Labels = labels
+}
+
+// AddLabel adds a label to a Ticket, as an operator would.
+func (f *FakeForge) AddLabel(repo string, number int, label string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	t := f.tickets[key(repo, number)]
+	t.Labels = append(t.Labels, label)
+}
+
+// Close closes a Ticket, as an operator would. A closed Ticket is no longer
+// listed, but GetTicket still returns it.
+func (f *FakeForge) Close(repo string, number int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tickets[key(repo, number)].Closed = true
 }

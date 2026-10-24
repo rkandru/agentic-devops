@@ -17,11 +17,13 @@ type Comment struct {
 
 // Ticket is a tracker issue as the Dispatcher sees it.
 type Ticket struct {
-	Repo     string
-	Number   int
-	Title    string
-	Body     string
-	Labels   []string
+	Repo   string
+	Number int
+	Title  string
+	Body   string
+	Labels []string
+	// Closed is set on a Ticket the operator has closed.
+	Closed   bool
 	Comments []Comment
 }
 
@@ -55,7 +57,7 @@ type Forge interface {
 	// after base: added, modified, deleted, both ends of a rename, and paths a
 	// later commit puts back, since every commit is pushed.
 	SubmissionPaths(ctx context.Context, repo, base string, bundle []byte) ([]string, error)
-	// GetTicket returns one Ticket.
+	// GetTicket returns one Ticket, open or closed (Closed tells which).
 	GetTicket(ctx context.Context, repo string, number int) (Ticket, error)
 	// PushSubmission applies the commits in a git bundle (the bundle's HEAD) to
 	// branch, creating it or fast-forwarding it, and returns the new branch head.
@@ -83,6 +85,8 @@ type AgentRuntime interface {
 	StartSession(ctx context.Context, agent, firstTurn string) (sessionID string, err error)
 	// TurnStatus reports how a Session's latest Turn is going.
 	TurnStatus(ctx context.Context, sessionID string) (TurnStatus, error)
+	// CancelSession cancels the task a Session's current Turn is running.
+	CancelSession(ctx context.Context, sessionID string) error
 	// Transcript returns the conversation of a Session as text.
 	Transcript(ctx context.Context, sessionID string) ([]byte, error)
 }
@@ -127,6 +131,8 @@ type Run struct {
 	BaseCommit   string
 	SessionID    string
 	State        RunState
+	// TurnStartedAt is when the Run's current Turn was sent.
+	TurnStartedAt time.Time
 }
 
 // RunState is where a Run is in its life.
@@ -143,6 +149,8 @@ const (
 	RunNeedsInfo RunState = "needs-info"
 	// RunHandedOff: the Ticket was handed back to a human to finish. Terminal.
 	RunHandedOff RunState = "handed-off"
+	// RunCancelled: the operator removed agent-running or closed the Ticket. Terminal.
+	RunCancelled RunState = "cancelled"
 )
 
 // Active reports whether a Run in this state still accepts factory tool calls.
@@ -156,9 +164,9 @@ var ErrActiveRun = errors.New("ticket already has an active run")
 type Store interface {
 	// CreateRun records a new Run, or returns ErrActiveRun.
 	CreateRun(ctx context.Context, run Run) error
-	// SetImplementing records the Session and, if the Run is still claimed,
+	// SetImplementing records the Session, when its Turn started and, if the Run is still claimed,
 	// moves it to implementing. A Run that already finished stays finished.
-	SetImplementing(ctx context.Context, runID, sessionID string) error
+	SetImplementing(ctx context.Context, runID, sessionID string, turnStartedAt time.Time) error
 	// ActiveRuns returns every Run that has not finished.
 	ActiveRuns(ctx context.Context) ([]Run, error)
 	// RunByToken returns the Run a token belongs to, or ErrUnknownRun.

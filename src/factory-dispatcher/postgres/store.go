@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -27,6 +28,7 @@ CREATE TABLE IF NOT EXISTS runs (
 	state         text NOT NULL,
 	created_at    timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS turn_started_at timestamptz;
 CREATE UNIQUE INDEX IF NOT EXISTS runs_token ON runs (token);
 CREATE TABLE IF NOT EXISTS submissions (
 	id               text PRIMARY KEY,
@@ -65,12 +67,12 @@ func (s *Store) CreateRun(ctx context.Context, r dispatcher.Run) error {
 }
 
 // SetImplementing implements dispatcher.Store.
-func (s *Store) SetImplementing(ctx context.Context, runID, sessionID string) error {
+func (s *Store) SetImplementing(ctx context.Context, runID, sessionID string, turnStartedAt time.Time) error {
 	tag, err := s.pool.Exec(ctx,
-		`UPDATE runs SET session_id = $3,
+		`UPDATE runs SET session_id = $3, turn_started_at = $5,
 		   state = CASE WHEN state = $4 THEN $2 ELSE state END
 		 WHERE id = $1`,
-		runID, string(dispatcher.RunImplementing), sessionID, string(dispatcher.RunClaimed))
+		runID, string(dispatcher.RunImplementing), sessionID, string(dispatcher.RunClaimed), turnStartedAt)
 	if err != nil {
 		return err
 	}
@@ -83,7 +85,7 @@ func (s *Store) SetImplementing(ctx context.Context, runID, sessionID string) er
 // ActiveRuns implements dispatcher.Store.
 func (s *Store) ActiveRuns(ctx context.Context) ([]dispatcher.Run, error) {
 	rows, err := s.pool.Query(ctx,
-		`SELECT id, repo, ticket_number, token, base_commit, session_id, state FROM runs
+		`SELECT id, repo, ticket_number, token, base_commit, session_id, state, turn_started_at FROM runs
 		 WHERE state IN ('claimed', 'implementing') ORDER BY created_at`)
 	if err != nil {
 		return nil, err
@@ -93,10 +95,14 @@ func (s *Store) ActiveRuns(ctx context.Context) ([]dispatcher.Run, error) {
 	for rows.Next() {
 		var r dispatcher.Run
 		var state string
-		if err := rows.Scan(&r.ID, &r.Repo, &r.TicketNumber, &r.Token, &r.BaseCommit, &r.SessionID, &state); err != nil {
+		var startedAt *time.Time
+		if err := rows.Scan(&r.ID, &r.Repo, &r.TicketNumber, &r.Token, &r.BaseCommit, &r.SessionID, &state, &startedAt); err != nil {
 			return nil, err
 		}
 		r.State = dispatcher.RunState(state)
+		if startedAt != nil {
+			r.TurnStartedAt = *startedAt
+		}
 		runs = append(runs, r)
 	}
 	return runs, rows.Err()
@@ -106,13 +112,17 @@ func (s *Store) ActiveRuns(ctx context.Context) ([]dispatcher.Run, error) {
 func (s *Store) RunByToken(ctx context.Context, token string) (dispatcher.Run, error) {
 	var r dispatcher.Run
 	var state string
+	var startedAt *time.Time
 	err := s.pool.QueryRow(ctx,
-		`SELECT id, repo, ticket_number, token, base_commit, session_id, state FROM runs WHERE token = $1`,
-		token).Scan(&r.ID, &r.Repo, &r.TicketNumber, &r.Token, &r.BaseCommit, &r.SessionID, &state)
+		`SELECT id, repo, ticket_number, token, base_commit, session_id, state, turn_started_at FROM runs WHERE token = $1`,
+		token).Scan(&r.ID, &r.Repo, &r.TicketNumber, &r.Token, &r.BaseCommit, &r.SessionID, &state, &startedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return dispatcher.Run{}, dispatcher.ErrUnknownRun
 	}
 	r.State = dispatcher.RunState(state)
+	if startedAt != nil {
+		r.TurnStartedAt = *startedAt
+	}
 	return r, err
 }
 
