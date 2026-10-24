@@ -1083,3 +1083,42 @@ func TestCancelledTicketCanBeClaimedAgain(t *testing.T) {
 		t.Errorf("coder received %d turns, want a second Run to have started", n)
 	}
 }
+
+// A Coder that is still calling tools after the operator took the Ticket back
+// must not push, open a pull request or hand the Ticket off, even before the
+// next sweep cancels its task.
+func TestToolCallsAfterTheOperatorStoppedTheRunAreRejected(t *testing.T) {
+	for name, stop := range map[string]func(w *world){
+		"label removed": func(w *world) { w.forge.RemoveLabel(repo, 7, dispatcher.LabelRunning) },
+		"ticket closed": func(w *world) { w.forge.Close(repo, 7) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.forge.AddTicket(readyTicket(7))
+			var submit, report dispatchertest.ToolResult
+			w.coderDoes(t, func(ctx context.Context, tc *dispatchertest.ToolClient, turn dispatchertest.TurnReceived) {
+				stop(w)
+				bundle := w.forge.Bundle(t, repo, w.base, greetCommit("late"))
+				var err error
+				if submit, err = tc.SubmitChanges(ctx, turn.Token(), w.base, bundle); err != nil {
+					t.Error(err)
+				}
+				if report, err = tc.ReportResult(ctx, map[string]any{"run_token": turn.Token(), "status": "blocked", "summary": "late"}); err != nil {
+					t.Error(err)
+				}
+			})
+
+			if err := w.d.Sweep(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+
+			if submit.Error == "" || report.Error == "" {
+				t.Errorf("submit error %q, report error %q: both calls must be rejected", submit.Error, report.Error)
+			}
+			assertNothingPushed(t, w)
+			if got := w.forge.Ticket(repo, 7); got.HasLabel(dispatcher.LabelHuman) || len(w.forge.Posted(repo, 7)) != 1 {
+				t.Errorf("labels %v, comments %q: the Ticket must be left to the operator", got.Labels, w.forge.Posted(repo, 7))
+			}
+		})
+	}
+}

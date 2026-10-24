@@ -109,7 +109,8 @@ func (d *Dispatcher) checkProtectedPaths(ctx context.Context, run Run, bundle []
 	return nil
 }
 
-// activeRun resolves a Run token, rejecting unknown and finished Runs.
+// activeRun resolves a Run token, rejecting unknown, finished and
+// operator-stopped Runs.
 func (d *Dispatcher) activeRun(ctx context.Context, token string) (Run, error) {
 	run, err := d.store.RunByToken(ctx, token)
 	if errors.Is(err, ErrUnknownRun) {
@@ -120,6 +121,14 @@ func (d *Dispatcher) activeRun(ctx context.Context, token string) (Run, error) {
 	}
 	if !run.State.Active() {
 		return Run{}, errors.New("this Run has finished and accepts no more calls")
+	}
+	// The operator may have stopped the Run since the last sweep.
+	stopped, err := d.operatorStopped(ctx, run)
+	if err != nil {
+		return Run{}, err
+	}
+	if stopped {
+		return Run{}, errors.New("the operator has stopped this Run and it accepts no more calls")
 	}
 	return run, nil
 }

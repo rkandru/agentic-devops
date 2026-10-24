@@ -17,3 +17,9 @@ Labelling a `factory-sandbox` Ticket `ready-for-agent` produces a draft pull req
 - [ ] The push callback is received and its signature verified, and a dropped callback is recovered by polling
 - [ ] The Dispatcher's port is not reachable from outside the cluster
 - [ ] The deploy script can be rerun, and it is pinned
+
+## Carried over from ticket 11
+
+- `Forge.ReplaceLabel` should be atomic (one API call, or add before remove). The Dispatcher cancels a Run the first time it sees `agent-running` missing, so a remove-then-add window can kill a healthy Run.
+- `Forge.GetTicket` must return closed Tickets with `Closed` set; `ListTickets` returns open ones only.
+- `AgentRuntime.CancelSession` must cancel the A2A task of the Session's current Turn.
