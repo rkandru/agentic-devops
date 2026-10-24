@@ -9,7 +9,7 @@ When invoked by hand with a Ticket-shaped message, the Coder clones `factory-san
 
 **Blocked by:** 01, 02
 
-**Status:** ready-for-human
+**Status:** done
 
 - [x] The custom digest-pinned image is accepted by the codex Harness on alpha16
 - [x] Inside the sandbox, `git clone` of the private `talos-homelab` works, and the token is not visible anywhere in the sandbox environment or filesystem
@@ -87,3 +87,11 @@ The bucket stays in ap-southeast-2: an AWS Organizations SCP denies creating buc
 - **`scripts/factory-spike-coder.sh` first run failed** on two of its own bugs (waiting on the Harness, which has no `Ready` condition, and a Session-id regex that matched table borders). Both are fixed.
 - **The unresolved whole-filesystem token grep** (8 matches, likely the prompt text in Codex's transcript) is still not explained.
 - **Agent tooling blocked some actions** (reading `~/.secrets`, a write probe against GitHub, AWS bucket and IAM changes); those were left to the operator.
+
+## Closed (2026-10-24)
+
+Marked done by the operator. Accepted as-is, not resolved:
+- The whole-filesystem token grep (8 matches) was never explained; the narrower checks (env, `.git`, `/root`, `/home`) were clean.
+- The bucket stays in ap-southeast-2, so suspends can hit the 30s persist timeout and leak a worker slot (tickets 09 and 11 treat it as a Run error).
+- metrics-server and the spike Harness, Agent and EgressPolicy are still hand-applied, not in git.
+- The IAM policy is still named `agnetic-factory-s3`.
