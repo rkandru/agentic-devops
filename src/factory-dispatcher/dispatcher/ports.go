@@ -46,6 +46,26 @@ type Forge interface {
 	Comment(ctx context.Context, repo string, number int, body string) error
 	// DefaultBranchHead returns the commit a new Run starts from.
 	DefaultBranchHead(ctx context.Context, repo string) (string, error)
+	// GetTicket returns one Ticket.
+	GetTicket(ctx context.Context, repo string, number int) (Ticket, error)
+	// PushSubmission applies the commits in a git bundle (the bundle's HEAD) to
+	// branch, creating it or fast-forwarding it, and returns the new branch head.
+	PushSubmission(ctx context.Context, repo, branch string, bundle []byte) (head string, err error)
+	// UpsertPullRequest opens the pull request for pr.Head, or updates the
+	// title, body and draft state of the one that exists. It fills in Number
+	// and URL.
+	UpsertPullRequest(ctx context.Context, pr PullRequest) (PullRequest, error)
+}
+
+// PullRequest is a pull request as the Dispatcher sees it.
+type PullRequest struct {
+	Repo   string
+	Number int
+	URL    string
+	Head   string
+	Title  string
+	Body   string
+	Draft  bool
 }
 
 // AgentRuntime starts and talks to Coders (kagent Sessions in production).
@@ -86,7 +106,12 @@ const (
 	RunClaimed RunState = "claimed"
 	// RunImplementing: the first Turn has been sent.
 	RunImplementing RunState = "implementing"
+	// RunSucceeded: the Coder reported done. Terminal.
+	RunSucceeded RunState = "succeeded"
 )
+
+// Active reports whether a Run in this state still accepts factory tool calls.
+func (s RunState) Active() bool { return s == RunClaimed || s == RunImplementing }
 
 // ErrActiveRun is returned by Store.CreateRun when the Ticket already has a
 // Run that is not finished.
@@ -96,6 +121,29 @@ var ErrActiveRun = errors.New("ticket already has an active run")
 type Store interface {
 	// CreateRun records a new Run, or returns ErrActiveRun.
 	CreateRun(ctx context.Context, run Run) error
-	// SetImplementing records the Session and moves the Run to implementing.
+	// SetImplementing records the Session and, if the Run is still claimed,
+	// moves it to implementing. A Run that already finished stays finished.
 	SetImplementing(ctx context.Context, runID, sessionID string) error
+	// RunByToken returns the Run a token belongs to, or ErrUnknownRun.
+	RunByToken(ctx context.Context, token string) (Run, error)
+	// AddSubmission records a Submission of a Run.
+	AddSubmission(ctx context.Context, s Submission) error
+	// Submission returns a Run's Submission by id, or ErrUnknownSubmission.
+	Submission(ctx context.Context, runID, id string) (Submission, error)
+	// FinishRun moves a Run to a terminal state.
+	FinishRun(ctx context.Context, runID string, state RunState) error
 }
+
+// Submission is the commits a Coder handed over, once pushed.
+type Submission struct {
+	ID             string
+	RunID          string
+	Head           string
+	PullRequestURL string
+}
+
+// Errors returned by Store lookups.
+var (
+	ErrUnknownRun        = errors.New("unknown run")
+	ErrUnknownSubmission = errors.New("unknown submission")
+)

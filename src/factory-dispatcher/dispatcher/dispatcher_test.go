@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http/httptest"
 	"os"
 	"regexp"
 	"strings"
@@ -38,6 +39,7 @@ type world struct {
 	clock *dispatchertest.FakeClock
 	d     *dispatcher.Dispatcher
 	base  string
+	tools string // URL of the factory tools
 }
 
 func newWorld(t *testing.T, mutate ...func(*dispatcher.Config)) *world {
@@ -58,6 +60,9 @@ func newWorld(t *testing.T, mutate ...func(*dispatcher.Config)) *world {
 		f(&cfg)
 	}
 	w.d = dispatcher.New(cfg, w.forge, w.coder, dispatchertest.NewMemStore(), store, w.clock)
+	srv := httptest.NewServer(w.d.Tools())
+	t.Cleanup(srv.Close)
+	w.tools = srv.URL
 	return w
 }
 
@@ -240,6 +245,7 @@ func TestServeSweepsOnTheConfiguredInterval(t *testing.T) {
 		}
 	})
 	w.forge.AddTicket(readyTicket(7))
+	waitFor(t, func() bool { return w.clock.Tickers() == 1 }, "Serve to start its ticker")
 
 	w.clock.Advance(9 * time.Second)
 	time.Sleep(200 * time.Millisecond) // give a wrongly early sweep time to happen
@@ -261,4 +267,202 @@ func waitFor(t *testing.T, cond func() bool, what string) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("timed out waiting for %s", what)
+}
+
+// coderDoes makes the scripted Coder run fn, with a tool client, on each Turn.
+func (w *world) coderDoes(t *testing.T, fn func(ctx context.Context, tc *dispatchertest.ToolClient, turn dispatchertest.TurnReceived)) {
+	t.Helper()
+	w.coder.Script = func(ctx context.Context, turn dispatchertest.TurnReceived) {
+		tc, err := dispatchertest.ConnectTools(ctx, w.tools)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer tc.Close()
+		fn(ctx, tc, turn)
+	}
+}
+
+func TestFirstSubmissionPushesTheBranchAndOpensADraftPullRequest(t *testing.T) {
+	w := newWorld(t)
+	w.forge.AddTicket(readyTicket(7))
+	var result dispatchertest.ToolResult
+	w.coderDoes(t, func(ctx context.Context, tc *dispatchertest.ToolClient, turn dispatchertest.TurnReceived) {
+		bundle := w.forge.Bundle(t, repo, w.base,
+			dispatchertest.Commit{Subject: "Add greet.sh", Files: map[string]string{"greet.sh": "echo hello\n"}})
+		var err error
+		if result, err = tc.SubmitChanges(ctx, turn.Token(), w.base, bundle); err != nil {
+			t.Error(err)
+		}
+	})
+
+	if err := w.d.Sweep(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if result.Error != "" {
+		t.Fatalf("submit_changes failed: %s", result.Error)
+	}
+	if got := w.forge.BranchSubjects(t, repo, "agent/7", w.base); len(got) != 1 || got[0] != "Add greet.sh" {
+		t.Errorf("agent/7 holds %q, want exactly the submitted commit", got)
+	}
+	prs := w.forge.PullRequests(repo)
+	if len(prs) != 1 {
+		t.Fatalf("got %d pull requests, want 1", len(prs))
+	}
+	pr := prs[0]
+	if !pr.Draft || pr.Head != "agent/7" {
+		t.Errorf("pull request = %+v, want a draft from agent/7", pr)
+	}
+	if !strings.Contains(pr.Body, "Closes #7") {
+		t.Errorf("body %q does not close the Ticket", pr.Body)
+	}
+	if !regexp.MustCompile(`run-[0-9a-f]+`).MatchString(pr.Body) {
+		t.Errorf("body %q carries no Run identifier", pr.Body)
+	}
+	if result.Fields["pull_request_url"] != pr.URL || result.Fields["submission_id"] == "" {
+		t.Errorf("tool returned %v, want the pull request URL and a submission id", result.Fields)
+	}
+}
+
+func greetCommit(subject string) dispatchertest.Commit {
+	return dispatchertest.Commit{Subject: subject, Files: map[string]string{subject + ".txt": subject}}
+}
+
+func TestSecondSubmissionUpdatesTheSameBranchAndPullRequest(t *testing.T) {
+	w := newWorld(t)
+	w.forge.AddTicket(readyTicket(7))
+	w.coderDoes(t, func(ctx context.Context, tc *dispatchertest.ToolClient, turn dispatchertest.TurnReceived) {
+		first := w.forge.Bundle(t, repo, w.base, greetCommit("one"))
+		both := w.forge.Bundle(t, repo, w.base, greetCommit("one"), greetCommit("two"))
+		for _, b := range [][]byte{first, both} {
+			if r, err := tc.SubmitChanges(ctx, turn.Token(), w.base, b); err != nil || r.Error != "" {
+				t.Errorf("submit_changes: %v %q", err, r.Error)
+			}
+		}
+	})
+
+	if err := w.d.Sweep(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := w.forge.BranchSubjects(t, repo, "agent/7", w.base); len(got) != 2 || got[0] != "one" || got[1] != "two" {
+		t.Errorf("agent/7 holds %q, want one then two", got)
+	}
+	if n := len(w.forge.PullRequests(repo)); n != 1 {
+		t.Errorf("got %d pull requests, want the same one updated", n)
+	}
+}
+
+// submitted runs a Coder that submits one commit and then calls report_result
+// with whatever report returns for the submission id.
+func submitThen(w *world, t *testing.T, report func(submissionID string) map[string]any) *dispatchertest.ToolResult {
+	t.Helper()
+	var result dispatchertest.ToolResult
+	w.coderDoes(t, func(ctx context.Context, tc *dispatchertest.ToolClient, turn dispatchertest.TurnReceived) {
+		sub, err := tc.SubmitChanges(ctx, turn.Token(), w.base, w.forge.Bundle(t, repo, w.base, greetCommit("one")))
+		if err != nil || sub.Error != "" {
+			t.Errorf("submit_changes: %v %q", err, sub.Error)
+			return
+		}
+		args := report(sub.Fields["submission_id"].(string))
+		args["run_token"] = turn.Token()
+		if result, err = tc.ReportResult(ctx, args); err != nil {
+			t.Error(err)
+		}
+	})
+	return &result
+}
+
+func TestDoneResultPutsTheSummaryInThePullRequestAndEndsTheRun(t *testing.T) {
+	w := newWorld(t)
+	w.forge.AddTicket(readyTicket(7))
+	result := submitThen(w, t, func(id string) map[string]any {
+		return map[string]any{"status": "done", "summary": "Added greet.sh printing hello.", "submission_id": id}
+	})
+
+	if err := w.d.Sweep(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if result.Error != "" {
+		t.Fatalf("report_result failed: %s", result.Error)
+	}
+	prs := w.forge.PullRequests(repo)
+	if len(prs) != 1 || !strings.Contains(prs[0].Body, "Added greet.sh printing hello.") || !strings.Contains(prs[0].Body, "Closes #7") {
+		t.Fatalf("pull requests = %+v, want one whose body has the summary and still closes the Ticket", prs)
+	}
+	// The Run is over: its token no longer works, and a re-sweep finds nothing to do.
+	tc, err := dispatchertest.ConnectTools(context.Background(), w.tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tc.Close()
+	late, err := tc.SubmitChanges(context.Background(), w.coder.Turns()[0].Token(), w.base, w.forge.Bundle(t, repo, w.base, greetCommit("one"), greetCommit("late")))
+	if err != nil || !strings.Contains(late.Error, "finished") {
+		t.Errorf("submit after done = %+v, %v; want a rejection", late, err)
+	}
+	if got := w.forge.BranchSubjects(t, repo, "agent/7", w.base); len(got) != 1 {
+		t.Errorf("agent/7 holds %q after the Run ended, want only the first commit", got)
+	}
+}
+
+func TestInvalidResultsAreRejectedWithAnError(t *testing.T) {
+	cases := map[string]struct {
+		args map[string]any
+		want string
+	}{
+		"done without a submission id": {map[string]any{"status": "done", "summary": "x"}, "submission_id"},
+		"needs_info without questions": {map[string]any{"status": "needs_info", "summary": "x"}, "questions"},
+		"unknown status":               {map[string]any{"status": "finished", "summary": "x"}, "done, needs_info or blocked"},
+		"empty summary":                {map[string]any{"status": "blocked", "summary": " "}, "summary"},
+		"missing status":               {map[string]any{"summary": "x"}, "status"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			w := newWorld(t)
+			w.forge.AddTicket(readyTicket(7))
+			var result dispatchertest.ToolResult
+			w.coderDoes(t, func(ctx context.Context, c *dispatchertest.ToolClient, turn dispatchertest.TurnReceived) {
+				args := map[string]any{"run_token": turn.Token()}
+				for k, v := range tc.args {
+					args[k] = v
+				}
+				var err error
+				if result, err = c.ReportResult(ctx, args); err != nil {
+					t.Error(err)
+				}
+			})
+
+			if err := w.d.Sweep(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+
+			if !strings.Contains(result.Error, tc.want) {
+				t.Errorf("error = %q, want it to mention %q", result.Error, tc.want)
+			}
+		})
+	}
+}
+
+func TestToolCallsWithUnknownTokensAreRejected(t *testing.T) {
+	w := newWorld(t)
+	w.forge.AddTicket(readyTicket(7))
+	tc, err := dispatchertest.ConnectTools(context.Background(), w.tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tc.Close()
+
+	sub, err := tc.SubmitChanges(context.Background(), "not-a-token", w.base, w.forge.Bundle(t, repo, w.base, greetCommit("one")))
+	if err != nil || !strings.Contains(sub.Error, "token") {
+		t.Errorf("submit_changes = %+v, %v; want a rejection", sub, err)
+	}
+	rep, err := tc.ReportResult(context.Background(), map[string]any{"run_token": "not-a-token", "status": "blocked", "summary": "x"})
+	if err != nil || !strings.Contains(rep.Error, "token") {
+		t.Errorf("report_result = %+v, %v; want a rejection", rep, err)
+	}
+	if n := len(w.forge.PullRequests(repo)); n != 0 {
+		t.Errorf("got %d pull requests from unauthenticated calls, want none", n)
+	}
 }

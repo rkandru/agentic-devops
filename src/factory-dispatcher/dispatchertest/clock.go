@@ -61,3 +61,17 @@ func (c *FakeClock) Advance(d time.Duration) {
 		}
 	}
 }
+
+// Tickers returns how many tickers are running, so a test can wait for a
+// goroutine to register its ticker before advancing time.
+func (c *FakeClock) Tickers() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := 0
+	for _, t := range c.tickers {
+		if !t.done {
+			n++
+		}
+	}
+	return n
+}

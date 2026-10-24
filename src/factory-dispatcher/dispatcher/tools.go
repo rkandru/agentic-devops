@@ -1,0 +1,174 @@
+package dispatcher
+
+import (
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// maxToolRequestBytes caps a factory tool request, which carries a base64 git bundle.
+const maxToolRequestBytes = 32 << 20
+
+// Tools returns the factory tools as an MCP server over streamable HTTP
+// (ADR 0004). The Coder reaches it through the kagent Agent's MCP toolset.
+func (d *Dispatcher) Tools() http.Handler {
+	server := mcp.NewServer(&mcp.Implementation{Name: "factory", Version: "0.1.0"}, nil)
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "submit_changes",
+		Description: "Hand your commits to the Dispatcher, which pushes them to the Ticket's agent branch " +
+			"and opens or updates the draft pull request. Pass the Run token from your Turn, the base commit " +
+			"you started from, and your commits as a base64-encoded git bundle (git bundle create out HEAD ^<base>).",
+	}, d.submitChanges)
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "report_result",
+		Description: "End your Turn with a Run Result. status is done (needs submission_id from submit_changes), " +
+			"needs_info (needs questions) or blocked. summary says what you did or why you stopped.",
+	}, d.reportResult)
+	mcpHandler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Body = http.MaxBytesReader(w, r.Body, maxToolRequestBytes)
+		mcpHandler.ServeHTTP(w, r)
+	})
+}
+
+type submitInput struct {
+	RunToken   string `json:"run_token" jsonschema:"the Run token from your Turn"`
+	BaseCommit string `json:"base_commit" jsonschema:"the base commit your commits are built on"`
+	Bundle     string `json:"bundle" jsonschema:"your commits as a base64-encoded git bundle"`
+}
+
+type submitOutput struct {
+	SubmissionID   string `json:"submission_id"`
+	PullRequestURL string `json:"pull_request_url"`
+}
+
+func (d *Dispatcher) submitChanges(ctx context.Context, _ *mcp.CallToolRequest, in submitInput) (*mcp.CallToolResult, submitOutput, error) {
+	run, err := d.activeRun(ctx, in.RunToken)
+	if err != nil {
+		return nil, submitOutput{}, err
+	}
+	if in.BaseCommit != run.BaseCommit {
+		return nil, submitOutput{}, fmt.Errorf("base_commit %q is not this Run's base commit %s", in.BaseCommit, run.BaseCommit)
+	}
+	bundle, err := base64.StdEncoding.DecodeString(in.Bundle)
+	if err != nil || len(bundle) == 0 {
+		return nil, submitOutput{}, errors.New("bundle must be a non-empty base64-encoded git bundle")
+	}
+	ticket, err := d.forge.GetTicket(ctx, run.Repo, run.TicketNumber)
+	if err != nil {
+		return nil, submitOutput{}, err
+	}
+	branch := fmt.Sprintf("agent/%d", run.TicketNumber)
+	head, err := d.forge.PushSubmission(ctx, run.Repo, branch, bundle)
+	if err != nil {
+		return nil, submitOutput{}, fmt.Errorf("could not apply the bundle to %s: %w", branch, err)
+	}
+	pr, err := d.forge.UpsertPullRequest(ctx, PullRequest{
+		Repo: run.Repo, Head: branch, Title: ticket.Title, Body: pullRequestBody(run, ""), Draft: true,
+	})
+	if err != nil {
+		return nil, submitOutput{}, err
+	}
+	sub := Submission{ID: "sub-" + randHex(4), RunID: run.ID, Head: head, PullRequestURL: pr.URL}
+	if err := d.store.AddSubmission(ctx, sub); err != nil {
+		return nil, submitOutput{}, err
+	}
+	return nil, submitOutput{SubmissionID: sub.ID, PullRequestURL: pr.URL}, nil
+}
+
+// activeRun resolves a Run token, rejecting unknown and finished Runs.
+func (d *Dispatcher) activeRun(ctx context.Context, token string) (Run, error) {
+	run, err := d.store.RunByToken(ctx, token)
+	if errors.Is(err, ErrUnknownRun) {
+		return Run{}, errors.New("unknown Run token")
+	}
+	if err != nil {
+		return Run{}, err
+	}
+	if !run.State.Active() {
+		return Run{}, errors.New("this Run has finished and accepts no more calls")
+	}
+	return run, nil
+}
+
+// pullRequestBody renders the body of a Run's pull request.
+func pullRequestBody(run Run, summary string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Closes #%d\n\nRun: %s\n", run.TicketNumber, run.ID)
+	if summary != "" {
+		fmt.Fprintf(&b, "\n## Summary\n\n%s\n", summary)
+	}
+	return b.String()
+}
+
+type reportInput struct {
+	RunToken     string   `json:"run_token" jsonschema:"the Run token from your Turn"`
+	Status       string   `json:"status" jsonschema:"done, needs_info or blocked"`
+	Summary      string   `json:"summary" jsonschema:"what you did, or why you stopped"`
+	Questions    []string `json:"questions,omitempty" jsonschema:"required when status is needs_info"`
+	SubmissionID string   `json:"submission_id,omitempty" jsonschema:"required when status is done"`
+}
+
+type reportOutput struct {
+	Recorded bool `json:"recorded"`
+}
+
+func (d *Dispatcher) reportResult(ctx context.Context, _ *mcp.CallToolRequest, in reportInput) (*mcp.CallToolResult, reportOutput, error) {
+	run, err := d.activeRun(ctx, in.RunToken)
+	if err != nil {
+		return nil, reportOutput{}, err
+	}
+	if err := validateReport(in); err != nil {
+		return nil, reportOutput{}, err
+	}
+	if in.Status != "done" {
+		return nil, reportOutput{}, fmt.Errorf("status %q is not handled yet; report done after submit_changes", in.Status)
+	}
+	_, err = d.store.Submission(ctx, run.ID, in.SubmissionID)
+	if errors.Is(err, ErrUnknownSubmission) {
+		return nil, reportOutput{}, fmt.Errorf("submission_id %q is not a Submission of this Run", in.SubmissionID)
+	}
+	if err != nil {
+		return nil, reportOutput{}, err
+	}
+	ticket, err := d.forge.GetTicket(ctx, run.Repo, run.TicketNumber)
+	if err != nil {
+		return nil, reportOutput{}, err
+	}
+	if _, err := d.forge.UpsertPullRequest(ctx, PullRequest{
+		Repo: run.Repo, Head: fmt.Sprintf("agent/%d", run.TicketNumber), Title: ticket.Title,
+		Body: pullRequestBody(run, in.Summary), Draft: true,
+	}); err != nil {
+		return nil, reportOutput{}, err
+	}
+	if err := d.store.FinishRun(ctx, run.ID, RunSucceeded); err != nil {
+		return nil, reportOutput{}, err
+	}
+	return nil, reportOutput{Recorded: true}, nil
+}
+
+// validateReport enforces the Run Result contract, with errors the Coder can act on.
+func validateReport(in reportInput) error {
+	switch in.Status {
+	case "done":
+		if in.SubmissionID == "" {
+			return errors.New("status done requires submission_id: call submit_changes first and pass its submission_id")
+		}
+	case "needs_info":
+		if len(in.Questions) == 0 {
+			return errors.New("status needs_info requires at least one entry in questions")
+		}
+	case "blocked":
+	default:
+		return fmt.Errorf("status %q is invalid: use done, needs_info or blocked", in.Status)
+	}
+	if strings.TrimSpace(in.Summary) == "" {
+		return errors.New("summary must not be empty")
+	}
+	return nil
+}

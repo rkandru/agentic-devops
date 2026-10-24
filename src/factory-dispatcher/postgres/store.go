@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -25,6 +26,14 @@ CREATE TABLE IF NOT EXISTS runs (
 	session_id    text NOT NULL DEFAULT '',
 	state         text NOT NULL,
 	created_at    timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS runs_token ON runs (token);
+CREATE TABLE IF NOT EXISTS submissions (
+	id               text PRIMARY KEY,
+	run_id           text NOT NULL REFERENCES runs (id),
+	head             text NOT NULL,
+	pull_request_url text NOT NULL,
+	created_at       timestamptz NOT NULL DEFAULT now()
 );
 -- At most one unfinished Run per Ticket, across sweeps and restarts.
 CREATE UNIQUE INDEX IF NOT EXISTS runs_one_active_per_ticket
@@ -58,13 +67,63 @@ func (s *Store) CreateRun(ctx context.Context, r dispatcher.Run) error {
 // SetImplementing implements dispatcher.Store.
 func (s *Store) SetImplementing(ctx context.Context, runID, sessionID string) error {
 	tag, err := s.pool.Exec(ctx,
-		`UPDATE runs SET state = $2, session_id = $3 WHERE id = $1`,
-		runID, string(dispatcher.RunImplementing), sessionID)
+		`UPDATE runs SET session_id = $3,
+		   state = CASE WHEN state = $4 THEN $2 ELSE state END
+		 WHERE id = $1`,
+		runID, string(dispatcher.RunImplementing), sessionID, string(dispatcher.RunClaimed))
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() != 1 {
 		return fmt.Errorf("no run %s", runID)
+	}
+	return nil
+}
+
+// RunByToken implements dispatcher.Store.
+func (s *Store) RunByToken(ctx context.Context, token string) (dispatcher.Run, error) {
+	var r dispatcher.Run
+	var state string
+	err := s.pool.QueryRow(ctx,
+		`SELECT id, repo, ticket_number, token, base_commit, session_id, state FROM runs WHERE token = $1`,
+		token).Scan(&r.ID, &r.Repo, &r.TicketNumber, &r.Token, &r.BaseCommit, &r.SessionID, &state)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return dispatcher.Run{}, dispatcher.ErrUnknownRun
+	}
+	r.State = dispatcher.RunState(state)
+	return r, err
+}
+
+// AddSubmission implements dispatcher.Store.
+func (s *Store) AddSubmission(ctx context.Context, sub dispatcher.Submission) error {
+	_, err := s.pool.Exec(ctx,
+		`INSERT INTO submissions (id, run_id, head, pull_request_url) VALUES ($1, $2, $3, $4)`,
+		sub.ID, sub.RunID, sub.Head, sub.PullRequestURL)
+	return err
+}
+
+// Submission implements dispatcher.Store.
+func (s *Store) Submission(ctx context.Context, runID, id string) (dispatcher.Submission, error) {
+	var sub dispatcher.Submission
+	err := s.pool.QueryRow(ctx,
+		`SELECT id, run_id, head, pull_request_url FROM submissions WHERE run_id = $1 AND id = $2`,
+		runID, id).Scan(&sub.ID, &sub.RunID, &sub.Head, &sub.PullRequestURL)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return dispatcher.Submission{}, dispatcher.ErrUnknownSubmission
+	}
+	return sub, err
+}
+
+// FinishRun implements dispatcher.Store.
+func (s *Store) FinishRun(ctx context.Context, runID string, state dispatcher.RunState) error {
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE runs SET state = $2 WHERE id = $1 AND state IN ('claimed', 'implementing')`,
+		runID, string(state))
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return fmt.Errorf("run %s is unknown or already finished", runID)
 	}
 	return nil
 }

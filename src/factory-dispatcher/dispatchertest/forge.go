@@ -3,7 +3,9 @@ package dispatchertest
 import (
 	"context"
 	"fmt"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +22,8 @@ type FakeForge struct {
 	tickets map[string]*dispatcher.Ticket
 	// Comments posted by the Dispatcher, in order, keyed "repo#number".
 	posted map[string][]string
+	// Pull requests keyed by "repo#head-branch".
+	prs map[string]*dispatcher.PullRequest
 }
 
 // NewFakeForge returns an empty forge.
@@ -28,6 +32,7 @@ func NewFakeForge() *FakeForge {
 		repoDir: map[string]string{},
 		tickets: map[string]*dispatcher.Ticket{},
 		posted:  map[string][]string{},
+		prs:     map[string]*dispatcher.PullRequest{},
 	}
 }
 
@@ -132,4 +137,132 @@ func (f *FakeForge) DefaultBranchHead(_ context.Context, repo string) (string, e
 		return "", err
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// GetTicket implements dispatcher.Forge.
+func (f *FakeForge) GetTicket(_ context.Context, repo string, number int) (dispatcher.Ticket, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	t, ok := f.tickets[key(repo, number)]
+	if !ok {
+		return dispatcher.Ticket{}, fmt.Errorf("no ticket %s#%d", repo, number)
+	}
+	return *t, nil
+}
+
+// PushSubmission implements dispatcher.Forge: it fetches the bundle's HEAD into
+// branch, which must be new or fast-forward, and returns the branch head.
+func (f *FakeForge) PushSubmission(_ context.Context, repo, branch string, bundle []byte) (string, error) {
+	f.mu.Lock()
+	dir, ok := f.repoDir[repo]
+	f.mu.Unlock()
+	if !ok {
+		return "", fmt.Errorf("no repo %s", repo)
+	}
+	tmp, err := os.MkdirTemp("", "submission-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(tmp)
+	file := filepath.Join(tmp, "s.bundle")
+	if err := os.WriteFile(file, bundle, 0o600); err != nil {
+		return "", err
+	}
+	if out, err := exec.Command("git", "-C", dir, "fetch", "-q", file, "HEAD:refs/heads/"+branch).CombinedOutput(); err != nil {
+		return "", fmt.Errorf("apply bundle: %v: %s", err, out)
+	}
+	out, err := exec.Command("git", "-C", dir, "rev-parse", branch).Output()
+	return strings.TrimSpace(string(out)), err
+}
+
+// UpsertPullRequest implements dispatcher.Forge.
+func (f *FakeForge) UpsertPullRequest(_ context.Context, pr dispatcher.PullRequest) (dispatcher.PullRequest, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	k := key(pr.Repo, 0) + pr.Head
+	cur, ok := f.prs[k]
+	if !ok {
+		pr.Number = len(f.prs) + 1
+		pr.URL = fmt.Sprintf("https://fake.forge/%s/pull/%d", pr.Repo, pr.Number)
+		cur = &pr
+		f.prs[k] = cur
+	}
+	cur.Title, cur.Body, cur.Draft = pr.Title, pr.Body, pr.Draft
+	return *cur, nil
+}
+
+// PullRequests returns every pull request on repo, for assertions.
+func (f *FakeForge) PullRequests(repo string) []dispatcher.PullRequest {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []dispatcher.PullRequest
+	for _, pr := range f.prs {
+		if pr.Repo == repo {
+			out = append(out, *pr)
+		}
+	}
+	return out
+}
+
+// BranchSubjects returns the commit subjects on branch after base, oldest
+// first, or nil if the branch does not exist.
+func (f *FakeForge) BranchSubjects(t *testing.T, repo, branch, base string) []string {
+	t.Helper()
+	f.mu.Lock()
+	dir := f.repoDir[repo]
+	f.mu.Unlock()
+	if exec.Command("git", "-C", dir, "rev-parse", "--verify", "-q", branch).Run() != nil {
+		return nil
+	}
+	out, err := exec.Command("git", "-C", dir, "log", "--reverse", "--format=%s", base+".."+branch).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(strings.TrimSpace(string(out))) == 0 {
+		return []string{}
+	}
+	return strings.Split(strings.TrimSpace(string(out)), "\n")
+}
+
+// Commit is one commit a Coder makes: files to write and a subject.
+type Commit struct {
+	Subject string
+	Files   map[string]string
+}
+
+// Bundle plays the Coder: it clones repo at base, makes the commits and returns
+// them as a git bundle of base..HEAD.
+func (f *FakeForge) Bundle(t *testing.T, repo, base string, commits ...Commit) []byte {
+	t.Helper()
+	f.mu.Lock()
+	src := f.repoDir[repo]
+	f.mu.Unlock()
+	work := t.TempDir()
+	git := func(args ...string) {
+		cmd := exec.Command("git", append([]string{"-C", work,
+			"-c", "user.name=coder", "-c", "user.email=coder@example.com"}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	if out, err := exec.Command("git", "clone", "-q", src, work).CombinedOutput(); err != nil {
+		t.Fatalf("clone: %v\n%s", err, out)
+	}
+	git("checkout", "-q", "--detach", base)
+	for _, c := range commits {
+		for name, content := range c.Files {
+			if err := os.WriteFile(filepath.Join(work, name), []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		git("add", "-A")
+		git("commit", "-q", "--allow-empty", "-m", c.Subject)
+	}
+	file := filepath.Join(t.TempDir(), "s.bundle")
+	git("bundle", "create", "-q", file, "HEAD", "^"+base)
+	data, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }

@@ -3,6 +3,7 @@ package dispatchertest
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"sync"
 )
 
@@ -13,20 +14,36 @@ type TurnReceived struct {
 	Text      string
 }
 
-// ScriptedCoder is the fake AgentRuntime: it records every Turn it is sent.
-// Later tickets give it behaviour (calling the factory tools); for now it
-// only listens.
+// Token returns the Run token the Turn carries.
+func (t TurnReceived) Token() string {
+	m := regexp.MustCompile(`(?m)^Run token: (\S+)$`).FindStringSubmatch(t.Text)
+	if m == nil {
+		return ""
+	}
+	return m[1]
+}
+
+// ScriptedCoder is the fake AgentRuntime: it records every Turn it is sent and,
+// if Script is set, plays the Coder's side of it before StartSession returns.
 type ScriptedCoder struct {
+	// Script, if set, runs for every Turn received.
+	Script func(ctx context.Context, turn TurnReceived)
+
 	mu    sync.Mutex
 	turns []TurnReceived
 }
 
-// StartSession records the first Turn and returns a fresh Session id.
-func (c *ScriptedCoder) StartSession(_ context.Context, agent, firstTurn string) (string, error) {
+// StartSession records the first Turn, runs Script and returns a fresh Session id.
+func (c *ScriptedCoder) StartSession(ctx context.Context, agent, firstTurn string) (string, error) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	id := fmt.Sprintf("session-%d", len(c.turns)+1)
-	c.turns = append(c.turns, TurnReceived{Agent: agent, SessionID: id, Text: firstTurn})
+	turn := TurnReceived{Agent: agent, SessionID: id, Text: firstTurn}
+	c.turns = append(c.turns, turn)
+	script := c.Script
+	c.mu.Unlock()
+	if script != nil {
+		script(ctx, turn)
+	}
 	return id, nil
 }
 
