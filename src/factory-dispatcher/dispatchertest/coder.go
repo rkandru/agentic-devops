@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"strings"
 	"sync"
 )
 
@@ -52,4 +53,22 @@ func (c *ScriptedCoder) Turns() []TurnReceived {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return append([]TurnReceived(nil), c.turns...)
+}
+
+// Transcript returns the Turns of a Session, one after another. The Script runs
+// inside StartSession, before the Dispatcher has been told the Session's id, so
+// an empty id means the Session currently being started.
+func (c *ScriptedCoder) Transcript(_ context.Context, sessionID string) ([]byte, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var b strings.Builder
+	for _, t := range c.turns {
+		if sessionID == "" || t.SessionID == sessionID {
+			fmt.Fprintf(&b, "[%s] %s\n", t.SessionID, t.Text)
+		}
+	}
+	if b.Len() == 0 {
+		return nil, fmt.Errorf("no session %q", sessionID)
+	}
+	return []byte(b.String()), nil
 }

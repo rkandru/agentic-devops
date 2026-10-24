@@ -72,9 +72,11 @@ type PullRequest struct {
 type AgentRuntime interface {
 	// StartSession creates a Session on agent and sends it the first Turn.
 	StartSession(ctx context.Context, agent, firstTurn string) (sessionID string, err error)
+	// Transcript returns the conversation of a Session as text.
+	Transcript(ctx context.Context, sessionID string) ([]byte, error)
 }
 
-// ArtifactStore keeps Run Artifacts. Nothing writes to it yet; later tickets do.
+// ArtifactStore keeps Run Artifacts. Only the Dispatcher writes to it.
 type ArtifactStore interface {
 	Put(ctx context.Context, key string, data []byte) error
 	Get(ctx context.Context, key string) ([]byte, error)

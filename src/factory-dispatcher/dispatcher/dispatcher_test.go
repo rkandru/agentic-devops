@@ -34,20 +34,22 @@ const repo = "rkandru/factory-sandbox"
 
 // world is Seam 1: a Dispatcher wired to fakes, plus the fakes to look at.
 type world struct {
-	forge *dispatchertest.FakeForge
-	coder *dispatchertest.ScriptedCoder
-	clock *dispatchertest.FakeClock
-	d     *dispatcher.Dispatcher
-	base  string
-	tools string // URL of the factory tools
+	forge     *dispatchertest.FakeForge
+	coder     *dispatchertest.ScriptedCoder
+	clock     *dispatchertest.FakeClock
+	artifacts *dispatchertest.FailingStore
+	d         *dispatcher.Dispatcher
+	base      string
+	tools     string // URL of the factory tools
 }
 
 func newWorld(t *testing.T, mutate ...func(*dispatcher.Config)) *world {
 	t.Helper()
 	w := &world{
-		forge: dispatchertest.NewFakeForge(),
-		coder: &dispatchertest.ScriptedCoder{},
-		clock: dispatchertest.NewFakeClock(),
+		forge:     dispatchertest.NewFakeForge(),
+		coder:     &dispatchertest.ScriptedCoder{},
+		clock:     dispatchertest.NewFakeClock(),
+		artifacts: dispatchertest.NewFailingStore(),
 	}
 	w.base = w.forge.AddRepo(t, repo)
 	store, err := postgres.Open(context.Background(), pg.NewDatabase(t))
@@ -59,7 +61,7 @@ func newWorld(t *testing.T, mutate ...func(*dispatcher.Config)) *world {
 	for _, f := range mutate {
 		f(&cfg)
 	}
-	w.d = dispatcher.New(cfg, w.forge, w.coder, dispatchertest.NewMemStore(), store, w.clock)
+	w.d = dispatcher.New(cfg, w.forge, w.coder, w.artifacts, store, w.clock)
 	srv := httptest.NewServer(w.d.Tools())
 	t.Cleanup(srv.Close)
 	w.tools = srv.URL
@@ -465,4 +467,111 @@ func TestToolCallsWithUnknownTokensAreRejected(t *testing.T) {
 	if n := len(w.forge.PullRequests(repo)); n != 0 {
 		t.Errorf("got %d pull requests from unauthenticated calls, want none", n)
 	}
+}
+
+// runPrefix returns the Run Artifact prefix of the Run that claimed the Ticket.
+func (w *world) runPrefix(t *testing.T, number int) string {
+	t.Helper()
+	m := runIDPattern.FindStringSubmatch(w.forge.Posted(repo, number)[0])
+	if m == nil {
+		t.Fatal("no comment names the Run")
+	}
+	return fmt.Sprintf("runs/%s/%d/%s/", repo, number, m[1])
+}
+
+func (w *world) artifact(t *testing.T, key string) string {
+	t.Helper()
+	data, err := w.artifacts.Get(context.Background(), key)
+	if err != nil {
+		t.Fatalf("%v; the store holds %q", err, w.artifacts.Keys())
+	}
+	return string(data)
+}
+
+func TestSucceededRunLeavesItsArtifactsUnderItsPrefix(t *testing.T) {
+	w := newWorld(t)
+	w.forge.AddTicket(readyTicket(7))
+	var bundle []byte
+	var submissionID string
+	w.coderDoes(t, func(ctx context.Context, tc *dispatchertest.ToolClient, turn dispatchertest.TurnReceived) {
+		bundle = w.forge.Bundle(t, repo, w.base, greetCommit("one"))
+		sub, err := tc.SubmitChanges(ctx, turn.Token(), w.base, bundle)
+		if err != nil || sub.Error != "" {
+			t.Errorf("submit_changes: %v %q", err, sub.Error)
+			return
+		}
+		submissionID = sub.Fields["submission_id"].(string)
+		if r, err := tc.ReportResult(ctx, map[string]any{
+			"run_token": turn.Token(), "status": "done", "summary": "Added the greeting.", "submission_id": submissionID,
+		}); err != nil || r.Error != "" {
+			t.Errorf("report_result: %v %q", err, r.Error)
+		}
+	})
+
+	if err := w.d.Sweep(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	prefix := w.runPrefix(t, 7)
+	if got := w.artifact(t, prefix+"transcript.txt"); !strings.Contains(got, "Print hello from greet.sh.") {
+		t.Errorf("transcript = %q, want it to hold the Turns the Coder was sent", got)
+	}
+	if got := w.artifact(t, prefix+"submissions/"+submissionID+".bundle"); got != string(bundle) {
+		t.Errorf("stored Submission bundle differs from the submitted one")
+	}
+	result := w.artifact(t, prefix+"result.json")
+	for _, want := range []string{`"status":"done"`, "Added the greeting.", submissionID} {
+		if !strings.Contains(result, want) {
+			t.Errorf("result.json = %s, lacks %q", result, want)
+		}
+	}
+}
+
+func TestCoderCanOnlySubmitAndReport(t *testing.T) {
+	w := newWorld(t)
+	tc, err := dispatchertest.ConnectTools(context.Background(), w.tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tc.Close()
+
+	names, err := tc.ToolNames(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(names, ","); got != "report_result,submit_changes" {
+		t.Errorf("the Coder sees tools %q, want only report_result and submit_changes", got)
+	}
+}
+
+func TestRunDoesNotEndWithoutItsArtifacts(t *testing.T) {
+	w := newWorld(t)
+	w.forge.AddTicket(readyTicket(7))
+	w.artifacts.SetDown(true)
+	var first, retry dispatchertest.ToolResult
+	w.coderDoes(t, func(ctx context.Context, tc *dispatchertest.ToolClient, turn dispatchertest.TurnReceived) {
+		w.artifacts.SetDown(false)
+		sub, err := tc.SubmitChanges(ctx, turn.Token(), w.base, w.forge.Bundle(t, repo, w.base, greetCommit("one")))
+		if err != nil || sub.Error != "" {
+			t.Errorf("submit_changes: %v %q", err, sub.Error)
+			return
+		}
+		args := map[string]any{"run_token": turn.Token(), "status": "done", "summary": "ok", "submission_id": sub.Fields["submission_id"]}
+		w.artifacts.SetDown(true)
+		first, _ = tc.ReportResult(ctx, args)
+		w.artifacts.SetDown(false)
+		retry, _ = tc.ReportResult(ctx, args)
+	})
+
+	if err := w.d.Sweep(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if first.Error == "" {
+		t.Error("report_result succeeded while the ArtifactStore was down, so the Run ended without an audit trail")
+	}
+	if retry.Error != "" {
+		t.Errorf("report_result after the store recovered failed: %s", retry.Error)
+	}
+	w.artifact(t, w.runPrefix(t, 7)+"result.json")
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -77,4 +78,17 @@ func (c *ToolClient) call(ctx context.Context, name string, args map[string]any)
 		}
 	}
 	return out, nil
+}
+
+// ToolNames lists the tools the Coder can see.
+func (c *ToolClient) ToolNames(ctx context.Context) ([]string, error) {
+	var names []string
+	for t, err := range c.session.Tools(ctx, nil) {
+		if err != nil {
+			return nil, err
+		}
+		names = append(names, t.Name)
+	}
+	sort.Strings(names)
+	return names, nil
 }

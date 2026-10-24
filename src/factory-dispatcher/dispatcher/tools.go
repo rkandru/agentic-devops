@@ -63,6 +63,12 @@ func (d *Dispatcher) submitChanges(ctx context.Context, _ *mcp.CallToolRequest, 
 	if err != nil {
 		return nil, submitOutput{}, err
 	}
+	// The bundle is stored before anything is pushed, so a failed write leaves
+	// no branch or pull request behind.
+	submissionID := "sub-" + randHex(4)
+	if err := d.artifacts.Put(ctx, fmt.Sprintf("%ssubmissions/%s.bundle", runPrefix(run), submissionID), bundle); err != nil {
+		return nil, submitOutput{}, fmt.Errorf("store the bundle: %w", err)
+	}
 	branch := fmt.Sprintf("agent/%d", run.TicketNumber)
 	head, err := d.forge.PushSubmission(ctx, run.Repo, branch, bundle)
 	if err != nil {
@@ -74,7 +80,7 @@ func (d *Dispatcher) submitChanges(ctx context.Context, _ *mcp.CallToolRequest, 
 	if err != nil {
 		return nil, submitOutput{}, err
 	}
-	sub := Submission{ID: "sub-" + randHex(4), RunID: run.ID, Head: head, PullRequestURL: pr.URL}
+	sub := Submission{ID: submissionID, RunID: run.ID, Head: head, PullRequestURL: pr.URL}
 	if err := d.store.AddSubmission(ctx, sub); err != nil {
 		return nil, submitOutput{}, err
 	}
@@ -146,7 +152,8 @@ func (d *Dispatcher) reportResult(ctx context.Context, _ *mcp.CallToolRequest, i
 	}); err != nil {
 		return nil, reportOutput{}, err
 	}
-	if err := d.store.FinishRun(ctx, run.ID, RunSucceeded); err != nil {
+	result := runResult{Status: in.Status, Summary: in.Summary, Questions: in.Questions, SubmissionID: in.SubmissionID}
+	if err := d.finish(ctx, run, RunSucceeded, result); err != nil {
 		return nil, reportOutput{}, err
 	}
 	return nil, reportOutput{Recorded: true}, nil
