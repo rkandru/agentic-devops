@@ -51,8 +51,9 @@ type Forge interface {
 	// ReadFile returns the content of path on the repo's default branch, and
 	// false if the file does not exist.
 	ReadFile(ctx context.Context, repo, path string) (content []byte, ok bool, err error)
-	// SubmissionPaths returns every path the commits in a git bundle change
-	// relative to base: added, modified, deleted, and both ends of a rename.
+	// SubmissionPaths returns every path any commit in a git bundle touches
+	// after base: added, modified, deleted, both ends of a rename, and paths a
+	// later commit puts back, since every commit is pushed.
 	SubmissionPaths(ctx context.Context, repo, base string, bundle []byte) ([]string, error)
 	// GetTicket returns one Ticket.
 	GetTicket(ctx context.Context, repo string, number int) (Ticket, error)

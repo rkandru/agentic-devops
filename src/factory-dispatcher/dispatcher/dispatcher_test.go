@@ -966,3 +966,27 @@ func TestContractWithAMalformedProtectedPathPatternIsInvalid(t *testing.T) {
 		t.Errorf("labels = %v, turns = %d, want the Ticket left unclaimed", got.Labels, len(w.coder.Turns()))
 	}
 }
+
+func TestSubmissionThatTouchesAProtectedPathThenPutsItBackIsRejected(t *testing.T) {
+	w := newWorld(t)
+	w.forge.AddTicket(readyTicket(7))
+	var result dispatchertest.ToolResult
+	w.coderDoes(t, func(ctx context.Context, tc *dispatchertest.ToolClient, turn dispatchertest.TurnReceived) {
+		bundle := w.forge.Bundle(t, repo, w.base,
+			dispatchertest.Commit{Subject: "add", Files: map[string]string{"infra/x.yaml": "a: 1\n"}},
+			dispatchertest.Commit{Subject: "remove", Remove: []string{"infra/x.yaml"}})
+		var err error
+		if result, err = tc.SubmitChanges(ctx, turn.Token(), w.base, bundle); err != nil {
+			t.Error(err)
+		}
+	})
+
+	if err := w.d.Sweep(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(result.Error, "infra/x.yaml") {
+		t.Errorf("rejection %q, want infra/x.yaml refused though the net diff is empty", result.Error)
+	}
+	assertNothingPushed(t, w)
+}

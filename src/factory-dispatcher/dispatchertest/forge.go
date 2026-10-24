@@ -197,8 +197,8 @@ func (f *FakeForge) ReadFile(_ context.Context, repo, path string) ([]byte, bool
 	return out, true, nil
 }
 
-// SubmissionPaths implements dispatcher.Forge: the paths the bundle changes
-// relative to base, as the net difference between base and the bundle's HEAD.
+// SubmissionPaths implements dispatcher.Forge: every path any commit in the
+// bundle touches after base, even one a later commit puts back.
 func (f *FakeForge) SubmissionPaths(_ context.Context, repo, base string, bundle []byte) ([]string, error) {
 	f.mu.Lock()
 	dir, ok := f.repoDir[repo]
@@ -220,7 +220,7 @@ func (f *FakeForge) SubmissionPaths(_ context.Context, repo, base string, bundle
 		return nil, fmt.Errorf("read bundle: %v: %s", err, out)
 	}
 	defer exec.Command("git", "-C", dir, "update-ref", "-d", ref).Run()
-	out, err := exec.Command("git", "-C", dir, "diff", "--name-only", "--no-renames", "-z", base, ref).Output()
+	out, err := exec.Command("git", "-C", dir, "log", "--format=", "--name-only", "--no-renames", "-m", "-z", base+".."+ref).Output()
 	if err != nil {
 		return nil, err
 	}
@@ -330,6 +330,8 @@ func (f *FakeForge) BranchSubjects(t *testing.T, repo, branch, base string) []st
 type Commit struct {
 	Subject string
 	Files   map[string]string
+	// Remove lists files to delete in this commit.
+	Remove []string
 }
 
 // Bundle plays the Coder: it clones repo at base, makes the commits and returns
@@ -357,6 +359,11 @@ func (f *FakeForge) Bundle(t *testing.T, repo, base string, commits ...Commit) [
 				t.Fatal(err)
 			}
 			if err := os.WriteFile(filepath.Join(work, name), []byte(content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, name := range c.Remove {
+			if err := os.Remove(filepath.Join(work, name)); err != nil {
 				t.Fatal(err)
 			}
 		}

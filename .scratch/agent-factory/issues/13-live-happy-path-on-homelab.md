@@ -1,7 +1,7 @@
 # 13: Live happy path on the homelab
 
 **What to build:** The first real end-to-end Run. It needs:
-- **The real Forge adapter:** the GitHub App, including GitHub's native issue dependencies as Blocking Edges, and check status and logs.
+- **The real Forge adapter:** the GitHub App, including GitHub's native issue dependencies as Blocking Edges, and check status and logs. It must also implement `ReadFile` (the default branch, not a fixed `main`) and `SubmissionPaths` (every path any commit in the bundle touches after the base, renames off), which ticket 10 added to the port.
 - **The real AgentRuntime adapter:** kagent A2A through agentgateway with no auth. Completion arrives by signed push callback and is confirmed by polling task state.
 - **The factory tools** registered as the Coder's RemoteMCPServer, and allowed in its EgressPolicy.
 - **The Dispatcher** deployed on the homelab by a rerunnable script, with its own database on the shared Postgres.
