@@ -954,3 +954,15 @@ func TestSubmissionOutsideProtectedPathsIsStillAccepted(t *testing.T) {
 		t.Errorf("agent/7 holds %q, want the submitted commit", got)
 	}
 }
+
+func TestContractWithAMalformedProtectedPathPatternIsInvalid(t *testing.T) {
+	w := newWorldWithoutContract(t)
+	w.forge.CommitToMain(t, repo, "factory-contract.yaml", "version: 1\nprotectedPaths:\n  - \"infra[\"\n")
+	w.forge.AddTicket(readyTicket(7))
+
+	sweepTwice(t, w)
+
+	if got := w.forge.Ticket(repo, 7); !got.HasLabel(dispatcher.LabelReady) || len(w.coder.Turns()) != 0 {
+		t.Errorf("labels = %v, turns = %d, want the Ticket left unclaimed", got.Labels, len(w.coder.Turns()))
+	}
+}

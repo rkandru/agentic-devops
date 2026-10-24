@@ -49,6 +49,11 @@ func ParseContract(data []byte) (Contract, error) {
 	if c.Version != 1 {
 		return Contract{}, fmt.Errorf("%w: version must be 1, got %d", ErrInvalidContract, c.Version)
 	}
+	for _, p := range c.ProtectedPaths {
+		if _, err := path.Match(p, ""); err != nil {
+			return Contract{}, fmt.Errorf("%w: protectedPaths entry %q: %v", ErrInvalidContract, p, err)
+		}
+	}
 	return c, nil
 }
 
