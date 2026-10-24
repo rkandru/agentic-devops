@@ -48,6 +48,12 @@ type Forge interface {
 	DefaultBranchHead(ctx context.Context, repo string) (string, error)
 	// BranchHead returns the head of branch, and false if it does not exist.
 	BranchHead(ctx context.Context, repo, branch string) (head string, ok bool, err error)
+	// ReadFile returns the content of path on the repo's default branch, and
+	// false if the file does not exist.
+	ReadFile(ctx context.Context, repo, path string) (content []byte, ok bool, err error)
+	// SubmissionPaths returns every path the commits in a git bundle change
+	// relative to base: added, modified, deleted, and both ends of a rename.
+	SubmissionPaths(ctx context.Context, repo, base string, bundle []byte) ([]string, error)
 	// GetTicket returns one Ticket.
 	GetTicket(ctx context.Context, repo string, number int) (Ticket, error)
 	// PushSubmission applies the commits in a git bundle (the bundle's HEAD) to

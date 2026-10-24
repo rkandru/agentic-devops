@@ -8,7 +8,7 @@ import (
 // firstTurn renders the message that starts a Run. Kagent prompts are static
 // per agent, so everything specific to this Run travels here (spec: Turn
 // messages).
-func firstTurn(run Run, t Ticket, limits RunLimits) string {
+func firstTurn(run Run, t Ticket, limits RunLimits, c Contract) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Run token: %s\n", run.Token)
 	fmt.Fprintf(&b, "Repository: %s\n", t.Repo)
@@ -16,6 +16,8 @@ func firstTurn(run Run, t Ticket, limits RunLimits) string {
 	fmt.Fprintf(&b, "Base commit: %s\n", run.BaseCommit)
 	fmt.Fprintf(&b, "Run Limits: %d minutes of active time, %d CI Rounds.\n\n",
 		int(limits.ActiveTime.Minutes()), limits.CIRounds)
+	writeCommands(&b, "Setup commands (run once after cloning)", c.Setup)
+	writeCommands(&b, "Checks (run and pass these before submitting)", c.Checks)
 	fmt.Fprintf(&b, "## Ticket body\n\n%s\n", t.Body)
 	if len(t.Comments) > 0 {
 		b.WriteString("\n## Comments\n")
@@ -24,4 +26,15 @@ func firstTurn(run Run, t Ticket, limits RunLimits) string {
 		}
 	}
 	return b.String()
+}
+
+func writeCommands(b *strings.Builder, heading string, commands []string) {
+	if len(commands) == 0 {
+		return
+	}
+	fmt.Fprintf(b, "%s:\n", heading)
+	for _, c := range commands {
+		fmt.Fprintf(b, "- `%s`\n", c)
+	}
+	b.WriteString("\n")
 }

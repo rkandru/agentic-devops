@@ -44,7 +44,31 @@ type world struct {
 	tools     string // URL of the factory tools
 }
 
+// contractYAML is the Factory Contract every world's repo carries unless a test says otherwise.
+const contractYAML = `version: 1
+harness:
+  image: ghcr.io/rkandru/sandbox-harness@sha256:abc
+setup:
+  - ./install.sh
+checks:
+  - ./test.sh
+  - shellcheck greet.sh
+requiredChecks:
+  - ci-gate
+protectedPaths:
+  - infra/
+  - secrets.env
+`
+
+// newWorld is a world whose repo has opted in with contractYAML.
 func newWorld(t *testing.T, mutate ...func(*dispatcher.Config)) *world {
+	t.Helper()
+	w := newWorldWithoutContract(t, mutate...)
+	w.base = w.forge.CommitToMain(t, repo, "factory-contract.yaml", contractYAML)
+	return w
+}
+
+func newWorldWithoutContract(t *testing.T, mutate ...func(*dispatcher.Config)) *world {
 	t.Helper()
 	w := &world{
 		forge:     dispatchertest.NewFakeForge(),
@@ -777,4 +801,156 @@ func branchHead(t *testing.T, w *world, branch string) string {
 		t.Fatalf("branch %s: %v %v", branch, ok, err)
 	}
 	return head
+}
+
+func TestTicketOnARepoWithoutAFactoryContractIsNeverClaimed(t *testing.T) {
+	w := newWorldWithoutContract(t)
+	w.forge.AddTicket(readyTicket(7))
+
+	if err := w.d.Sweep(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	sweepTwice(t, w)
+
+	got := w.forge.Ticket(repo, 7)
+	if !got.HasLabel(dispatcher.LabelReady) || got.HasLabel(dispatcher.LabelRunning) {
+		t.Errorf("labels = %v, want the Ticket left ready-for-agent", got.Labels)
+	}
+	if turns := w.coder.Turns(); len(turns) != 0 {
+		t.Errorf("coder received %d turns, want none", len(turns))
+	}
+	comments := w.forge.Posted(repo, 7)
+	if len(comments) != 1 || !strings.Contains(comments[0], "factory-contract.yaml") {
+		t.Errorf("comments = %q, want exactly one saying the Factory Contract is missing", comments)
+	}
+}
+
+func TestTicketOnARepoWithAnInvalidFactoryContractIsNeverClaimed(t *testing.T) {
+	w := newWorldWithoutContract(t)
+	w.forge.CommitToMain(t, repo, "factory-contract.yaml", "version: 1\nchecks: [./test.sh\nprotectedPath: oops\n")
+	w.forge.AddTicket(readyTicket(7))
+
+	sweepTwice(t, w)
+
+	if got := w.forge.Ticket(repo, 7); !got.HasLabel(dispatcher.LabelReady) {
+		t.Errorf("labels = %v, want the Ticket left ready-for-agent", got.Labels)
+	}
+	if comments := w.forge.Posted(repo, 7); len(comments) != 1 || !strings.Contains(comments[0], "factory-contract.yaml") {
+		t.Errorf("comments = %q, want exactly one naming the invalid Factory Contract", comments)
+	}
+	if len(w.coder.Turns()) != 0 {
+		t.Error("coder was sent a Turn")
+	}
+}
+
+func TestFirstTurnIncludesTheFactoryContractChecks(t *testing.T) {
+	w := newWorld(t)
+	w.forge.AddTicket(readyTicket(7))
+
+	if err := w.d.Sweep(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	text := w.coder.Turns()[0].Text
+	for _, want := range []string{"./test.sh", "shellcheck greet.sh", "./install.sh"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("first turn lacks %q:\n%s", want, text)
+		}
+	}
+}
+
+// submitFiles has the Coder submit one commit writing files, and returns the tool's result.
+func submitFiles(t *testing.T, w *world, files map[string]string) *dispatchertest.ToolResult {
+	t.Helper()
+	var result dispatchertest.ToolResult
+	w.coderDoes(t, func(ctx context.Context, tc *dispatchertest.ToolClient, turn dispatchertest.TurnReceived) {
+		bundle := w.forge.Bundle(t, repo, w.base, dispatchertest.Commit{Subject: "change", Files: files})
+		var err error
+		if result, err = tc.SubmitChanges(ctx, turn.Token(), w.base, bundle); err != nil {
+			t.Error(err)
+		}
+	})
+	w.forge.AddTicket(readyTicket(7))
+	if err := w.d.Sweep(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	return &result
+}
+
+func assertNothingPushed(t *testing.T, w *world) {
+	t.Helper()
+	if got := w.forge.BranchSubjects(t, repo, "agent/7", w.base); got != nil {
+		t.Errorf("agent/7 exists with %q, want nothing pushed", got)
+	}
+	if prs := w.forge.PullRequests(repo); len(prs) != 0 {
+		t.Errorf("got %d pull requests, want none", len(prs))
+	}
+}
+
+func TestSubmissionTouchingADefaultProtectedPathIsRejected(t *testing.T) {
+	w := newWorld(t)
+
+	result := submitFiles(t, w, map[string]string{
+		"factory-contract.yaml":    "version: 1\n",
+		".github/CODEOWNERS":       "* @agent\n",
+		".github/workflows/ci.yml": "on: push\n",
+		"greet.sh":                 "echo hello\n",
+	})
+
+	if result.Error == "" {
+		t.Fatalf("submit_changes succeeded, want a rejection: %v", result.Fields)
+	}
+	for _, refused := range []string{"factory-contract.yaml", ".github/CODEOWNERS", ".github/workflows/ci.yml"} {
+		if !strings.Contains(result.Error, refused) {
+			t.Errorf("rejection %q does not list %s", result.Error, refused)
+		}
+	}
+	if strings.Contains(result.Error, "greet.sh") {
+		t.Errorf("rejection %q lists a path that is not protected", result.Error)
+	}
+	assertNothingPushed(t, w)
+}
+
+func TestSubmissionTouchingAContractProtectedPathIsRejected(t *testing.T) {
+	w := newWorld(t)
+
+	result := submitFiles(t, w, map[string]string{
+		"infra/cluster.yaml": "kind: Cluster\n",
+		"secrets.env":        "X=1\n",
+		"greet.sh":           "echo hello\n",
+	})
+
+	if result.Error == "" {
+		t.Fatalf("submit_changes succeeded, want a rejection: %v", result.Fields)
+	}
+	for _, refused := range []string{"infra/cluster.yaml", "secrets.env"} {
+		if !strings.Contains(result.Error, refused) {
+			t.Errorf("rejection %q does not list %s", result.Error, refused)
+		}
+	}
+	assertNothingPushed(t, w)
+}
+
+func TestSubmissionModifyingAnExistingProtectedFileIsRejected(t *testing.T) {
+	w := newWorld(t)
+	w.base = w.forge.CommitToMain(t, repo, "infra/old.yaml", "a: 1\n")
+
+	result := submitFiles(t, w, map[string]string{"infra/old.yaml": "a: 2\n"})
+
+	if !strings.Contains(result.Error, "infra/old.yaml") {
+		t.Errorf("rejection %q, want a modification of infra/old.yaml refused", result.Error)
+	}
+}
+
+func TestSubmissionOutsideProtectedPathsIsStillAccepted(t *testing.T) {
+	w := newWorld(t)
+
+	result := submitFiles(t, w, map[string]string{"greet.sh": "echo hello\n", "infrastructure.md": "docs\n"})
+
+	if result.Error != "" {
+		t.Fatalf("submit_changes failed: %s", result.Error)
+	}
+	if got := w.forge.BranchSubjects(t, repo, "agent/7", w.base); len(got) != 1 {
+		t.Errorf("agent/7 holds %q, want the submitted commit", got)
+	}
 }

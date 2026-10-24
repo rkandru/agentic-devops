@@ -57,6 +57,32 @@ func (f *FakeForge) AddRepo(t *testing.T, name string) string {
 	return git("rev-parse", "HEAD")
 }
 
+// CommitToMain commits a file to the default branch and returns the new head.
+func (f *FakeForge) CommitToMain(t *testing.T, repo, path, content string) string {
+	t.Helper()
+	f.mu.Lock()
+	dir := f.repoDir[repo]
+	f.mu.Unlock()
+	full := filepath.Join(dir, path)
+	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(full, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{{"add", "-A"}, {"commit", "-q", "-m", "add " + path}, {"rev-parse", "HEAD"}} {
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.name=fixture", "-c", "user.email=fixture@example.com"}, args...)...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		if args[0] == "rev-parse" {
+			return strings.TrimSpace(string(out))
+		}
+	}
+	return ""
+}
+
 // AddTicket puts a Ticket on the forge.
 func (f *FakeForge) AddTicket(t dispatcher.Ticket) {
 	f.mu.Lock()
@@ -154,6 +180,57 @@ func (f *FakeForge) BranchHead(_ context.Context, repo, branch string) (string, 
 		return "", false, nil
 	}
 	return strings.TrimSpace(string(out)), true, nil
+}
+
+// ReadFile implements dispatcher.Forge: it reads path from the default branch.
+func (f *FakeForge) ReadFile(_ context.Context, repo, path string) ([]byte, bool, error) {
+	f.mu.Lock()
+	dir, ok := f.repoDir[repo]
+	f.mu.Unlock()
+	if !ok {
+		return nil, false, fmt.Errorf("no repo %s", repo)
+	}
+	out, err := exec.Command("git", "-C", dir, "show", "main:"+path).Output()
+	if err != nil {
+		return nil, false, nil
+	}
+	return out, true, nil
+}
+
+// SubmissionPaths implements dispatcher.Forge: the paths the bundle changes
+// relative to base, as the net difference between base and the bundle's HEAD.
+func (f *FakeForge) SubmissionPaths(_ context.Context, repo, base string, bundle []byte) ([]string, error) {
+	f.mu.Lock()
+	dir, ok := f.repoDir[repo]
+	f.mu.Unlock()
+	if !ok {
+		return nil, fmt.Errorf("no repo %s", repo)
+	}
+	tmp, err := os.MkdirTemp("", "submission-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+	file := filepath.Join(tmp, "s.bundle")
+	if err := os.WriteFile(file, bundle, 0o600); err != nil {
+		return nil, err
+	}
+	ref := "refs/inspect/" + filepath.Base(tmp)
+	if out, err := exec.Command("git", "-C", dir, "fetch", "-q", file, "HEAD:"+ref).CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("read bundle: %v: %s", err, out)
+	}
+	defer exec.Command("git", "-C", dir, "update-ref", "-d", ref).Run()
+	out, err := exec.Command("git", "-C", dir, "diff", "--name-only", "--no-renames", "-z", base, ref).Output()
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, p := range strings.Split(string(out), "\x00") {
+		if p != "" {
+			paths = append(paths, p)
+		}
+	}
+	return paths, nil
 }
 
 // Answer adds a comment to a Ticket as if its author had written it.
@@ -276,6 +353,9 @@ func (f *FakeForge) Bundle(t *testing.T, repo, base string, commits ...Commit) [
 	git("checkout", "-q", "--detach", base)
 	for _, c := range commits {
 		for name, content := range c.Files {
+			if err := os.MkdirAll(filepath.Dir(filepath.Join(work, name)), 0o755); err != nil {
+				t.Fatal(err)
+			}
 			if err := os.WriteFile(filepath.Join(work, name), []byte(content), 0o644); err != nil {
 				t.Fatal(err)
 			}

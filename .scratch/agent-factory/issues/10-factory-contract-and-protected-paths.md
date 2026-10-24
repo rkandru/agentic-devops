@@ -6,7 +6,7 @@
 
 **Status:** ready-for-agent
 
-- [ ] A Ready Ticket on a repo with no Factory Contract is never claimed, and the reason is visible to the operator
-- [ ] A Submission touching a default Protected Path is rejected, with every refused path listed, and nothing is pushed
-- [ ] A Submission touching a Contract-declared Protected Path is rejected the same way
-- [ ] The first Turn includes the Contract's checks
+- [x] A Ready Ticket on a repo with no Factory Contract is never claimed, and the reason is visible to the operator
+- [x] A Submission touching a default Protected Path is rejected, with every refused path listed, and nothing is pushed
+- [x] A Submission touching a Contract-declared Protected Path is rejected the same way
+- [x] The first Turn includes the Contract's checks

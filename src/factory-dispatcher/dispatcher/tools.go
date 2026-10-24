@@ -59,6 +59,9 @@ func (d *Dispatcher) submitChanges(ctx context.Context, _ *mcp.CallToolRequest, 
 	if err != nil || len(bundle) == 0 {
 		return nil, submitOutput{}, errors.New("bundle must be a non-empty base64-encoded git bundle")
 	}
+	if err := d.checkProtectedPaths(ctx, run, bundle); err != nil {
+		return nil, submitOutput{}, err
+	}
 	ticket, err := d.forge.GetTicket(ctx, run.Repo, run.TicketNumber)
 	if err != nil {
 		return nil, submitOutput{}, err
@@ -85,6 +88,25 @@ func (d *Dispatcher) submitChanges(ctx context.Context, _ *mcp.CallToolRequest, 
 		return nil, submitOutput{}, err
 	}
 	return nil, submitOutput{SubmissionID: sub.ID, PullRequestURL: pr.URL}, nil
+}
+
+// checkProtectedPaths refuses a Submission that touches a Protected Path. The
+// Contract is read afresh from the default branch, and a repo that has lost or
+// broken its Contract accepts nothing.
+func (d *Dispatcher) checkProtectedPaths(ctx context.Context, run Run, bundle []byte) error {
+	contract, err := d.LoadContract(ctx, run.Repo)
+	if err != nil {
+		return fmt.Errorf("cannot check Protected Paths, so nothing was pushed: %w", err)
+	}
+	changed, err := d.forge.SubmissionPaths(ctx, run.Repo, run.BaseCommit, bundle)
+	if err != nil {
+		return fmt.Errorf("could not read the paths in the bundle: %w", err)
+	}
+	if refused := refusedPaths(changed, d.cfg.ProtectedPaths, contract); len(refused) > 0 {
+		return fmt.Errorf("the Submission touches Protected Paths, so nothing was pushed. Remove these changes, or report blocked if the Ticket needs them: %s",
+			strings.Join(refused, ", "))
+	}
+	return nil
 }
 
 // activeRun resolves a Run token, rejecting unknown and finished Runs.

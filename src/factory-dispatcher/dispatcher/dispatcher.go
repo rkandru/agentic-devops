@@ -66,6 +66,10 @@ func (d *Dispatcher) Sweep(ctx context.Context) error {
 }
 
 func (d *Dispatcher) claim(ctx context.Context, rc RepoConfig, t Ticket) error {
+	contract, err := d.LoadContract(ctx, rc.Name)
+	if err != nil {
+		return d.refuseToClaim(ctx, t, err)
+	}
 	// A rerun continues from the work an earlier Run left on the agent branch.
 	base, ok, err := d.forge.BranchHead(ctx, rc.Name, fmt.Sprintf("agent/%d", t.Number))
 	if err == nil && !ok {
@@ -87,11 +91,27 @@ func (d *Dispatcher) claim(ctx context.Context, rc RepoConfig, t Ticket) error {
 	if err := d.forge.Comment(ctx, t.Repo, t.Number, fmt.Sprintf("Run %s has picked up this Ticket.", run.ID)); err != nil {
 		return err
 	}
-	sessionID, err := d.runtime.StartSession(ctx, rc.Agent, firstTurn(run, t, d.cfg.Limits))
+	sessionID, err := d.runtime.StartSession(ctx, rc.Agent, firstTurn(run, t, d.cfg.Limits, contract))
 	if err != nil {
 		return d.handOffError(ctx, run, fmt.Sprintf("The Session could not be started: %v", err))
 	}
 	return d.store.SetImplementing(ctx, run.ID, sessionID)
+}
+
+// refuseToClaim leaves a Ticket ready-for-agent because its repo has no usable
+// Factory Contract, and says why on the Ticket once, however many sweeps see it.
+func (d *Dispatcher) refuseToClaim(ctx context.Context, t Ticket, cause error) error {
+	if !errors.Is(cause, ErrNoContract) && !errors.Is(cause, ErrInvalidContract) {
+		return cause // a Forge failure, not a verdict on the repo; retry next sweep
+	}
+	msg := fmt.Sprintf("The factory will not work on this Ticket: %v. Fix it on the default branch of %s.", cause, t.Repo)
+	log.Printf("%s#%d not claimed: %v", t.Repo, t.Number, cause)
+	for _, c := range t.Comments {
+		if c.Body == msg {
+			return nil
+		}
+	}
+	return d.forge.Comment(ctx, t.Repo, t.Number, msg)
 }
 
 // reconcileRuns hands off every active Run whose Turn is over: it can no

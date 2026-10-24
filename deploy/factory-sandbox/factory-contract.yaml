@@ -1,6 +1,6 @@
 # Factory Contract: this repo opts in to the Agent Factory (agentic-devops
-# GLOSSARY.md). A repo without one is never worked on. Draft schema; ticket 10
-# makes the Dispatcher read it and fixes the format.
+# GLOSSARY.md). A repo without one is never worked on. The Dispatcher reads it
+# from the default branch at claim time and rejects unknown fields.
 version: 1
 
 harness:
@@ -19,7 +19,9 @@ checks:
 requiredChecks:
   - ci-gate
 
-# Paths a Submission may not touch, on top of the factory-wide defaults.
+# Paths a Submission may not touch, on top of the factory-wide defaults
+# (factory-contract.yaml, .github/workflows/, .github/CODEOWNERS). A directory
+# protects everything beneath it; globs are allowed.
 protectedPaths:
   - .github/
   - factory-contract.yaml
