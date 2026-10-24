@@ -45,10 +45,11 @@ func (d *Dispatcher) Serve(ctx context.Context) error {
 	}
 }
 
-// Sweep reconciles the tracker: it claims every Ready Ticket on an opted-in
-// repo. It is safe to repeat.
+// Sweep reconciles the tracker: it hands off Runs whose Turn has ended without
+// a Run Result, then claims every Ready Ticket on an opted-in repo. It is safe
+// to repeat.
 func (d *Dispatcher) Sweep(ctx context.Context) error {
-	var errs []error
+	errs := []error{d.reconcileRuns(ctx)}
 	for _, rc := range d.cfg.Repos {
 		tickets, err := d.forge.ListTickets(ctx, rc.Name, LabelReady)
 		if err != nil {
@@ -65,7 +66,11 @@ func (d *Dispatcher) Sweep(ctx context.Context) error {
 }
 
 func (d *Dispatcher) claim(ctx context.Context, rc RepoConfig, t Ticket) error {
-	base, err := d.forge.DefaultBranchHead(ctx, rc.Name)
+	// A rerun continues from the work an earlier Run left on the agent branch.
+	base, ok, err := d.forge.BranchHead(ctx, rc.Name, fmt.Sprintf("agent/%d", t.Number))
+	if err == nil && !ok {
+		base, err = d.forge.DefaultBranchHead(ctx, rc.Name)
+	}
 	if err != nil {
 		return err
 	}
@@ -84,9 +89,44 @@ func (d *Dispatcher) claim(ctx context.Context, rc RepoConfig, t Ticket) error {
 	}
 	sessionID, err := d.runtime.StartSession(ctx, rc.Agent, firstTurn(run, t, d.cfg.Limits))
 	if err != nil {
-		return err
+		return d.handOffError(ctx, run, fmt.Sprintf("The Session could not be started: %v", err))
 	}
 	return d.store.SetImplementing(ctx, run.ID, sessionID)
+}
+
+// reconcileRuns hands off every active Run whose Turn is over: it can no
+// longer report a result, so it ended without one or with an error.
+func (d *Dispatcher) reconcileRuns(ctx context.Context) error {
+	runs, err := d.store.ActiveRuns(ctx)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, run := range runs {
+		if run.SessionID == "" {
+			continue // still being claimed
+		}
+		status, err := d.runtime.TurnStatus(ctx, run.SessionID)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("turn status of %s: %w", run.ID, err))
+			continue
+		}
+		switch status.State {
+		case TurnEnded:
+			err = d.handOffError(ctx, run, "Its Turn ended without a valid Run Result.")
+		case TurnFailed:
+			err = d.handOffError(ctx, run, fmt.Sprintf("Its Turn ended in an error: %s", status.Error))
+		}
+		if err != nil {
+			errs = append(errs, fmt.Errorf("hand off %s: %w", run.ID, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// handOffError hands a Run that has no Run Result of its own to a human.
+func (d *Dispatcher) handOffError(ctx context.Context, run Run, why string) error {
+	return d.handOff(ctx, run, humanHandOff(run, why, runResult{Status: "error", Summary: why}))
 }
 
 func randHex(n int) string {

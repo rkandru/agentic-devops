@@ -46,6 +46,8 @@ type Forge interface {
 	Comment(ctx context.Context, repo string, number int, body string) error
 	// DefaultBranchHead returns the commit a new Run starts from.
 	DefaultBranchHead(ctx context.Context, repo string) (string, error)
+	// BranchHead returns the head of branch, and false if it does not exist.
+	BranchHead(ctx context.Context, repo, branch string) (head string, ok bool, err error)
 	// GetTicket returns one Ticket.
 	GetTicket(ctx context.Context, repo string, number int) (Ticket, error)
 	// PushSubmission applies the commits in a git bundle (the bundle's HEAD) to
@@ -72,8 +74,28 @@ type PullRequest struct {
 type AgentRuntime interface {
 	// StartSession creates a Session on agent and sends it the first Turn.
 	StartSession(ctx context.Context, agent, firstTurn string) (sessionID string, err error)
+	// TurnStatus reports how a Session's latest Turn is going.
+	TurnStatus(ctx context.Context, sessionID string) (TurnStatus, error)
 	// Transcript returns the conversation of a Session as text.
 	Transcript(ctx context.Context, sessionID string) ([]byte, error)
+}
+
+// TurnState is where a Turn is in its life.
+type TurnState string
+
+const (
+	// TurnWorking: the Coder is still on the Turn.
+	TurnWorking TurnState = "working"
+	// TurnEnded: the Coder finished the Turn, with or without a Run Result.
+	TurnEnded TurnState = "ended"
+	// TurnFailed: the Turn ended in an error.
+	TurnFailed TurnState = "failed"
+)
+
+// TurnStatus is the state of a Turn and, for a failed one, why.
+type TurnStatus struct {
+	State TurnState
+	Error string
 }
 
 // ArtifactStore keeps Run Artifacts. Only the Dispatcher writes to it.
@@ -110,6 +132,10 @@ const (
 	RunImplementing RunState = "implementing"
 	// RunSucceeded: the Coder reported done. Terminal.
 	RunSucceeded RunState = "succeeded"
+	// RunNeedsInfo: the Ticket was handed back with questions. Terminal.
+	RunNeedsInfo RunState = "needs-info"
+	// RunHandedOff: the Ticket was handed back to a human to finish. Terminal.
+	RunHandedOff RunState = "handed-off"
 )
 
 // Active reports whether a Run in this state still accepts factory tool calls.
@@ -126,6 +152,8 @@ type Store interface {
 	// SetImplementing records the Session and, if the Run is still claimed,
 	// moves it to implementing. A Run that already finished stays finished.
 	SetImplementing(ctx context.Context, runID, sessionID string) error
+	// ActiveRuns returns every Run that has not finished.
+	ActiveRuns(ctx context.Context) ([]Run, error)
 	// RunByToken returns the Run a token belongs to, or ErrUnknownRun.
 	RunByToken(ctx context.Context, token string) (Run, error)
 	// AddSubmission records a Submission of a Run.

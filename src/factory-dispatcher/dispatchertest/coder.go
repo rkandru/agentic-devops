@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+
+	"github.com/rkandru/agentic-devops/src/factory-dispatcher/dispatcher"
 )
 
 // TurnReceived is one Turn the scripted Coder was sent.
@@ -29,13 +31,42 @@ func (t TurnReceived) Token() string {
 type ScriptedCoder struct {
 	// Script, if set, runs for every Turn received.
 	Script func(ctx context.Context, turn TurnReceived)
+	// StartError, if set, makes StartSession fail.
+	StartError error
+	// Failure, if set, makes every Turn end in this error.
+	Failure string
 
-	mu    sync.Mutex
-	turns []TurnReceived
+	mu      sync.Mutex
+	turns   []TurnReceived
+	working bool
+}
+
+// SetWorking makes Turns report as still working (or as over again).
+func (c *ScriptedCoder) SetWorking(working bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.working = working
+}
+
+// TurnStatus reports every Turn as over, once Script has returned, unless it
+// is held working or Failure is set.
+func (c *ScriptedCoder) TurnStatus(context.Context, string) (dispatcher.TurnStatus, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch {
+	case c.working:
+		return dispatcher.TurnStatus{State: dispatcher.TurnWorking}, nil
+	case c.Failure != "":
+		return dispatcher.TurnStatus{State: dispatcher.TurnFailed, Error: c.Failure}, nil
+	}
+	return dispatcher.TurnStatus{State: dispatcher.TurnEnded}, nil
 }
 
 // StartSession records the first Turn, runs Script and returns a fresh Session id.
 func (c *ScriptedCoder) StartSession(ctx context.Context, agent, firstTurn string) (string, error) {
+	if c.StartError != nil {
+		return "", c.StartError
+	}
 	c.mu.Lock()
 	id := fmt.Sprintf("session-%d", len(c.turns)+1)
 	turn := TurnReceived{Agent: agent, SessionID: id, Text: firstTurn}

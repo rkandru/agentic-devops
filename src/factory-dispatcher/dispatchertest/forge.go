@@ -117,10 +117,12 @@ func (f *FakeForge) Comment(_ context.Context, repo string, number int, body str
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	k := key(repo, number)
-	if _, ok := f.tickets[k]; !ok {
+	t, ok := f.tickets[k]
+	if !ok {
 		return fmt.Errorf("no ticket %s#%d", repo, number)
 	}
 	f.posted[k] = append(f.posted[k], body)
+	t.Comments = append(t.Comments, dispatcher.Comment{Author: "factory", Body: body})
 	return nil
 }
 
@@ -137,6 +139,29 @@ func (f *FakeForge) DefaultBranchHead(_ context.Context, repo string) (string, e
 		return "", err
 	}
 	return strings.TrimSpace(string(out)), nil
+}
+
+// BranchHead implements dispatcher.Forge.
+func (f *FakeForge) BranchHead(_ context.Context, repo, branch string) (string, bool, error) {
+	f.mu.Lock()
+	dir, ok := f.repoDir[repo]
+	f.mu.Unlock()
+	if !ok {
+		return "", false, fmt.Errorf("no repo %s", repo)
+	}
+	out, err := exec.Command("git", "-C", dir, "rev-parse", "--verify", "-q", "refs/heads/"+branch).Output()
+	if err != nil {
+		return "", false, nil
+	}
+	return strings.TrimSpace(string(out)), true, nil
+}
+
+// Answer adds a comment to a Ticket as if its author had written it.
+func (f *FakeForge) Answer(repo string, number int, author, body string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	t := f.tickets[key(repo, number)]
+	t.Comments = append(t.Comments, dispatcher.Comment{Author: author, Body: body})
 }
 
 // GetTicket implements dispatcher.Forge.

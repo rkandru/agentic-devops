@@ -132,8 +132,19 @@ func (d *Dispatcher) reportResult(ctx context.Context, _ *mcp.CallToolRequest, i
 	if err := validateReport(in); err != nil {
 		return nil, reportOutput{}, err
 	}
-	if in.Status != "done" {
-		return nil, reportOutput{}, fmt.Errorf("status %q is not handled yet; report done after submit_changes", in.Status)
+	result := runResult{Status: in.Status, Summary: in.Summary, Questions: in.Questions, SubmissionID: in.SubmissionID}
+	var h handOff
+	switch in.Status {
+	case "needs_info":
+		h = needsInfoHandOff(run, result)
+	case "blocked":
+		h = humanHandOff(run, "The Coder reported it is blocked.", result)
+	}
+	if h.label != "" {
+		if err := d.handOff(ctx, run, h); err != nil {
+			return nil, reportOutput{}, err
+		}
+		return nil, reportOutput{Recorded: true}, nil
 	}
 	_, err = d.store.Submission(ctx, run.ID, in.SubmissionID)
 	if errors.Is(err, ErrUnknownSubmission) {
@@ -152,7 +163,6 @@ func (d *Dispatcher) reportResult(ctx context.Context, _ *mcp.CallToolRequest, i
 	}); err != nil {
 		return nil, reportOutput{}, err
 	}
-	result := runResult{Status: in.Status, Summary: in.Summary, Questions: in.Questions, SubmissionID: in.SubmissionID}
 	if err := d.finish(ctx, run, RunSucceeded, result); err != nil {
 		return nil, reportOutput{}, err
 	}

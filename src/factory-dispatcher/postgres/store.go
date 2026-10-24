@@ -80,6 +80,28 @@ func (s *Store) SetImplementing(ctx context.Context, runID, sessionID string) er
 	return nil
 }
 
+// ActiveRuns implements dispatcher.Store.
+func (s *Store) ActiveRuns(ctx context.Context) ([]dispatcher.Run, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT id, repo, ticket_number, token, base_commit, session_id, state FROM runs
+		 WHERE state IN ('claimed', 'implementing') ORDER BY created_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var runs []dispatcher.Run
+	for rows.Next() {
+		var r dispatcher.Run
+		var state string
+		if err := rows.Scan(&r.ID, &r.Repo, &r.TicketNumber, &r.Token, &r.BaseCommit, &r.SessionID, &state); err != nil {
+			return nil, err
+		}
+		r.State = dispatcher.RunState(state)
+		runs = append(runs, r)
+	}
+	return runs, rows.Err()
+}
+
 // RunByToken implements dispatcher.Store.
 func (s *Store) RunByToken(ctx context.Context, token string) (dispatcher.Run, error) {
 	var r dispatcher.Run

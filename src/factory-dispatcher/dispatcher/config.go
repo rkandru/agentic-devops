@@ -4,8 +4,10 @@ import "time"
 
 // Label names the Dispatcher drives.
 const (
-	LabelReady   = "ready-for-agent"
-	LabelRunning = "agent-running"
+	LabelReady     = "ready-for-agent"
+	LabelRunning   = "agent-running"
+	LabelNeedsInfo = "needs-info"
+	LabelHuman     = "ready-for-human"
 )
 
 // RepoConfig opts one repository in to the factory.

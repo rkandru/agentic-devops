@@ -27,6 +27,11 @@ func (d *Dispatcher) finish(ctx context.Context, run Run, state RunState, result
 	if err != nil {
 		return fmt.Errorf("read the transcript: %w", err)
 	}
+	return d.record(ctx, run, state, result, transcript)
+}
+
+// record writes the Run's artifacts and moves it to a terminal state.
+func (d *Dispatcher) record(ctx context.Context, run Run, state RunState, result runResult, transcript []byte) error {
 	encoded, err := json.Marshal(result)
 	if err != nil {
 		return err

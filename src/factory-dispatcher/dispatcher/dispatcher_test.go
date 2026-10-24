@@ -2,6 +2,7 @@ package dispatcher_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http/httptest"
@@ -196,6 +197,7 @@ func TestTicketsThatAreNotReadyOnOptedInReposAreLeftAlone(t *testing.T) {
 
 func TestSweepingAgainDoesNotStartASecondRun(t *testing.T) {
 	w := newWorld(t)
+	w.coder.SetWorking(true) // the Coder is still on its Turn
 	w.forge.AddTicket(readyTicket(7))
 
 	for range 3 {
@@ -217,6 +219,7 @@ func TestSweepingAgainDoesNotStartASecondRun(t *testing.T) {
 // still active, so it must not be claimed again.
 func TestTicketWithAnActiveRunIsNotClaimedAgainWhenTheLabelChangeWasLost(t *testing.T) {
 	w := newWorld(t)
+	w.coder.SetWorking(true) // the Coder is still on its Turn
 	w.forge.AddTicket(readyTicket(7))
 	if err := w.d.Sweep(context.Background()); err != nil {
 		t.Fatal(err)
@@ -574,4 +577,204 @@ func TestRunDoesNotEndWithoutItsArtifacts(t *testing.T) {
 		t.Errorf("report_result after the store recovered failed: %s", retry.Error)
 	}
 	w.artifact(t, w.runPrefix(t, 7)+"result.json")
+}
+
+// reports makes the Coder call report_result with args on its first Turn.
+func (w *world) reports(t *testing.T, args map[string]any) *dispatchertest.ToolResult {
+	t.Helper()
+	var result dispatchertest.ToolResult
+	w.coderDoes(t, func(ctx context.Context, tc *dispatchertest.ToolClient, turn dispatchertest.TurnReceived) {
+		full := map[string]any{"run_token": turn.Token()}
+		for k, v := range args {
+			full[k] = v
+		}
+		var err error
+		if result, err = tc.ReportResult(ctx, full); err != nil {
+			t.Error(err)
+		}
+	})
+	return &result
+}
+
+func sweepTwice(t *testing.T, w *world) {
+	t.Helper()
+	for range 2 {
+		if err := w.d.Sweep(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// handedOff asserts the Ticket was given back with label and exactly one
+// comment after the pickup comment, and returns that comment.
+func (w *world) handedOff(t *testing.T, number int, label string) string {
+	t.Helper()
+	got := w.forge.Ticket(repo, number)
+	if !got.HasLabel(label) || got.HasLabel(dispatcher.LabelRunning) || got.HasLabel(dispatcher.LabelReady) {
+		t.Errorf("labels = %v, want %s alone", got.Labels, label)
+	}
+	comments := w.forge.Posted(repo, number)
+	if len(comments) != 2 {
+		t.Fatalf("comments = %q, want the pickup comment and exactly one Hand-off comment", comments)
+	}
+	return comments[1]
+}
+
+func TestNeedsInfoPostsTheQuestionsAndRelabelsTheTicket(t *testing.T) {
+	w := newWorld(t)
+	w.forge.AddTicket(readyTicket(7))
+	result := w.reports(t, map[string]any{
+		"status": "needs_info", "summary": "The greeting language is unclear.",
+		"questions": []string{"Which language should the greeting be in?", "Should it take a name?"},
+	})
+
+	sweepTwice(t, w)
+
+	if result.Error != "" {
+		t.Fatalf("report_result failed: %s", result.Error)
+	}
+	comment := w.handedOff(t, 7, "needs-info")
+	for _, want := range []string{"Which language should the greeting be in?", "Should it take a name?", "The greeting language is unclear."} {
+		if !strings.Contains(comment, want) {
+			t.Errorf("comment %q lacks %q", comment, want)
+		}
+	}
+	if n := len(w.coder.Turns()); n != 1 {
+		t.Errorf("coder received %d turns, want the Run to have ended after 1", n)
+	}
+}
+
+func TestBlockedHandsTheTicketToAHumanAndLeavesTheBranchAndPullRequest(t *testing.T) {
+	w := newWorld(t)
+	w.forge.AddTicket(readyTicket(7))
+	submitThen(w, t, func(string) map[string]any {
+		return map[string]any{"status": "blocked", "summary": "Added greet.sh but the lint check needs a tool the image lacks."}
+	})
+
+	sweepTwice(t, w)
+
+	comment := w.handedOff(t, 7, dispatcher.LabelHuman)
+	if !strings.Contains(comment, "the lint check needs a tool the image lacks") {
+		t.Errorf("comment %q does not carry the summary", comment)
+	}
+	if got := w.forge.BranchSubjects(t, repo, "agent/7", w.base); len(got) != 1 {
+		t.Errorf("agent/7 holds %q, want the submitted commit left in place", got)
+	}
+	if prs := w.forge.PullRequests(repo); len(prs) != 1 || !prs[0].Draft {
+		t.Errorf("pull requests = %+v, want the one draft left in place", prs)
+	}
+	var result struct{ Status string }
+	if err := json.Unmarshal([]byte(w.artifact(t, w.runPrefix(t, 7)+"result.json")), &result); err != nil || result.Status != "blocked" {
+		t.Errorf("result.json status = %q (%v), want blocked", result.Status, err)
+	}
+}
+
+func TestTurnEndingWithoutARunResultHandsTheTicketToAHuman(t *testing.T) {
+	w := newWorld(t)
+	w.forge.AddTicket(readyTicket(7))
+	var invalid dispatchertest.ToolResult
+	w.coderDoes(t, func(ctx context.Context, tc *dispatchertest.ToolClient, turn dispatchertest.TurnReceived) {
+		// An invalid Run Result does not count, and the Coder gives up.
+		invalid, _ = tc.ReportResult(ctx, map[string]any{"run_token": turn.Token(), "status": "needs_info", "summary": "x"})
+	})
+
+	sweepTwice(t, w)
+
+	if invalid.Error == "" {
+		t.Fatal("the invalid report_result was accepted")
+	}
+	comment := w.handedOff(t, 7, dispatcher.LabelHuman)
+	if !strings.Contains(comment, "without a valid Run Result") {
+		t.Errorf("comment %q does not say why the Run stopped", comment)
+	}
+}
+
+func TestRunErrorHandsTheTicketToAHumanWithTheError(t *testing.T) {
+	w := newWorld(t)
+	w.forge.AddTicket(readyTicket(7))
+	w.coder.Failure = "model quota exceeded"
+
+	sweepTwice(t, w)
+
+	if comment := w.handedOff(t, 7, dispatcher.LabelHuman); !strings.Contains(comment, "model quota exceeded") {
+		t.Errorf("comment %q does not carry the error", comment)
+	}
+}
+
+func TestSessionThatCannotStartHandsTheTicketToAHuman(t *testing.T) {
+	w := newWorld(t)
+	w.forge.AddTicket(readyTicket(7))
+	w.coder.StartError = errors.New("agent coder-sandbox not found")
+
+	sweepTwice(t, w)
+
+	if comment := w.handedOff(t, 7, dispatcher.LabelHuman); !strings.Contains(comment, "agent coder-sandbox not found") {
+		t.Errorf("comment %q does not carry the error", comment)
+	}
+	w.artifact(t, w.runPrefix(t, 7)+"result.json")
+}
+
+func TestTurnStillWorkingIsNotHandedOff(t *testing.T) {
+	w := newWorld(t)
+	w.forge.AddTicket(readyTicket(7))
+	w.coder.SetWorking(true)
+
+	sweepTwice(t, w)
+
+	if got := w.forge.Ticket(repo, 7); !got.HasLabel(dispatcher.LabelRunning) || len(w.forge.Posted(repo, 7)) != 1 {
+		t.Errorf("labels %v, comments %q: a Run whose Turn is still working must be left alone", got.Labels, w.forge.Posted(repo, 7))
+	}
+	w.coder.SetWorking(false)
+	sweepTwice(t, w)
+	w.handedOff(t, 7, dispatcher.LabelHuman)
+}
+
+func TestRerunAfterNeedsInfoContinuesFromTheAgentBranchHead(t *testing.T) {
+	w := newWorld(t)
+	w.forge.AddTicket(readyTicket(7))
+	w.coderDoes(t, func(ctx context.Context, tc *dispatchertest.ToolClient, turn dispatchertest.TurnReceived) {
+		sub, err := tc.SubmitChanges(ctx, turn.Token(), w.base, w.forge.Bundle(t, repo, w.base, greetCommit("one")))
+		if err != nil || sub.Error != "" {
+			t.Errorf("submit_changes: %v %q", err, sub.Error)
+			return
+		}
+		if r, err := tc.ReportResult(ctx, map[string]any{
+			"run_token": turn.Token(), "status": "needs_info", "summary": "Partly done.", "questions": []string{"Which language?"},
+		}); err != nil || r.Error != "" {
+			t.Errorf("report_result: %v %q", err, r.Error)
+		}
+	})
+	sweepTwice(t, w)
+	w.handedOff(t, 7, dispatcher.LabelNeedsInfo)
+	head := branchHead(t, w, "agent/7")
+
+	// The operator answers and re-labels the Ticket.
+	w.forge.Answer(repo, 7, "rkandru", "French, please.")
+	if err := w.forge.ReplaceLabel(context.Background(), repo, 7, dispatcher.LabelNeedsInfo, dispatcher.LabelReady); err != nil {
+		t.Fatal(err)
+	}
+	w.coder.Script = nil
+	sweepTwice(t, w)
+
+	turns := w.coder.Turns()
+	if len(turns) != 2 {
+		t.Fatalf("coder received %d turns, want a fresh Run's first Turn as the second", len(turns))
+	}
+	for _, want := range []string{"Base commit: " + head, "French, please.", "Which language?"} {
+		if !strings.Contains(turns[1].Text, want) {
+			t.Errorf("rerun's first Turn lacks %q:\n%s", want, turns[1].Text)
+		}
+	}
+	if turns[1].Token() == turns[0].Token() {
+		t.Error("the rerun reused the first Run's token")
+	}
+}
+
+func branchHead(t *testing.T, w *world, branch string) string {
+	t.Helper()
+	head, ok, err := w.forge.BranchHead(context.Background(), repo, branch)
+	if err != nil || !ok {
+		t.Fatalf("branch %s: %v %v", branch, ok, err)
+	}
+	return head
 }
