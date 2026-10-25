@@ -66,6 +66,26 @@ type Forge interface {
 	// title, body and draft state of the one that exists. It fills in Number
 	// and URL.
 	UpsertPullRequest(ctx context.Context, pr PullRequest) (PullRequest, error)
+	// CheckRuns returns the state of each named required check on commit, in
+	// the order of names. A check that has not reported yet is pending. A
+	// failed check carries the tail of its log (the Dispatcher trims it).
+	CheckRuns(ctx context.Context, repo, commit string, names []string) ([]CheckResult, error)
+}
+
+// CheckState is where a required CI check is on a commit.
+type CheckState string
+
+const (
+	CheckPending CheckState = "pending"
+	CheckPassed  CheckState = "passed"
+	CheckFailed  CheckState = "failed"
+)
+
+// CheckResult is one required check on a commit.
+type CheckResult struct {
+	Name    string     `json:"name"`
+	State   CheckState `json:"state"`
+	LogTail string     `json:"log_tail,omitempty"`
 }
 
 // PullRequest is a pull request as the Dispatcher sees it.
@@ -85,6 +105,8 @@ type AgentRuntime interface {
 	StartSession(ctx context.Context, agent, firstTurn string) (sessionID string, err error)
 	// TurnStatus reports how a Session's latest Turn is going.
 	TurnStatus(ctx context.Context, sessionID string) (TurnStatus, error)
+	// SendTurn sends a later Turn into an existing Session.
+	SendTurn(ctx context.Context, sessionID, turn string) error
 	// CancelSession cancels the task a Session's current Turn is running.
 	CancelSession(ctx context.Context, sessionID string) error
 	// Transcript returns the conversation of a Session as text.
@@ -133,6 +155,13 @@ type Run struct {
 	State        RunState
 	// TurnStartedAt is when the Run's current Turn was sent.
 	TurnStartedAt time.Time
+	// CIRounds is how many CI Rounds the Run has started.
+	CIRounds int
+	// SubmissionID and Summary are from the Run Result that put the Run in
+	// awaiting-ci: the Submission whose head CI is checking, and what to say
+	// on the pull request.
+	SubmissionID string
+	Summary      string
 }
 
 // RunState is where a Run is in its life.
@@ -143,7 +172,10 @@ const (
 	RunClaimed RunState = "claimed"
 	// RunImplementing: the first Turn has been sent.
 	RunImplementing RunState = "implementing"
-	// RunSucceeded: the Coder reported done. Terminal.
+	// RunAwaitingCI: the Coder reported done and the Session is suspended
+	// while the required checks run on the pull request.
+	RunAwaitingCI RunState = "awaiting-ci"
+	// RunSucceeded: the Coder reported done and the required checks are green. Terminal.
 	RunSucceeded RunState = "succeeded"
 	// RunNeedsInfo: the Ticket was handed back with questions. Terminal.
 	RunNeedsInfo RunState = "needs-info"
@@ -167,6 +199,12 @@ type Store interface {
 	// SetImplementing records the Session, when its Turn started and, if the Run is still claimed,
 	// moves it to implementing. A Run that already finished stays finished.
 	SetImplementing(ctx context.Context, runID, sessionID string, turnStartedAt time.Time) error
+	// AwaitCI records the Run Result that reported done (its Submission and
+	// summary) and moves a claimed or implementing Run to awaiting-ci.
+	AwaitCI(ctx context.Context, runID, submissionID, summary string) error
+	// StartCIRound moves an awaiting-ci Run back to implementing for a new
+	// Turn started at turnStartedAt, and counts the CI Round.
+	StartCIRound(ctx context.Context, runID string, turnStartedAt time.Time) error
 	// ActiveRuns returns every Run that has not finished.
 	ActiveRuns(ctx context.Context) ([]Run, error)
 	// RunByToken returns the Run a token belongs to, or ErrUnknownRun.

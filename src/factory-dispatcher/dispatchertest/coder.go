@@ -33,6 +33,8 @@ type ScriptedCoder struct {
 	Script func(ctx context.Context, turn TurnReceived)
 	// StartError, if set, makes StartSession fail.
 	StartError error
+	// SendError, if set, makes SendTurn fail.
+	SendError error
 	// Failure, if set, makes every Turn end in this error.
 	Failure string
 
@@ -78,6 +80,23 @@ func (c *ScriptedCoder) StartSession(ctx context.Context, agent, firstTurn strin
 		script(ctx, turn)
 	}
 	return id, nil
+}
+
+// SendTurn records a later Turn in an existing Session and runs Script.
+func (c *ScriptedCoder) SendTurn(ctx context.Context, sessionID, text string) error {
+	c.mu.Lock()
+	if c.SendError != nil {
+		c.mu.Unlock()
+		return c.SendError
+	}
+	turn := TurnReceived{SessionID: sessionID, Text: text}
+	c.turns = append(c.turns, turn)
+	script := c.Script
+	c.mu.Unlock()
+	if script != nil {
+		script(ctx, turn)
+	}
+	return nil
 }
 
 // Turns returns every Turn received so far, oldest first.

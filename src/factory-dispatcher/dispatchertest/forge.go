@@ -24,6 +24,8 @@ type FakeForge struct {
 	posted map[string][]string
 	// Pull requests keyed by "repo#head-branch".
 	prs map[string]*dispatcher.PullRequest
+	// Check results keyed "repo@commit".
+	checks map[string][]dispatcher.CheckResult
 }
 
 // NewFakeForge returns an empty forge.
@@ -33,6 +35,7 @@ func NewFakeForge() *FakeForge {
 		tickets: map[string]*dispatcher.Ticket{},
 		posted:  map[string][]string{},
 		prs:     map[string]*dispatcher.PullRequest{},
+		checks:  map[string][]dispatcher.CheckResult{},
 	}
 }
 
@@ -345,6 +348,9 @@ func (f *FakeForge) Bundle(t *testing.T, repo, base string, commits ...Commit) [
 	git := func(args ...string) {
 		cmd := exec.Command("git", append([]string{"-C", work,
 			"-c", "user.name=coder", "-c", "user.email=coder@example.com"}, args...)...)
+		// Fixed dates make the same commits the same hashes in every clone, so a
+		// Coder that rebuilds its history extends the branch instead of forking it.
+		cmd.Env = append(os.Environ(), "GIT_AUTHOR_DATE=2026-10-23T12:00:00Z", "GIT_COMMITTER_DATE=2026-10-23T12:00:00Z")
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
@@ -407,4 +413,45 @@ func (f *FakeForge) Close(repo string, number int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.tickets[key(repo, number)].Closed = true
+}
+
+// SetChecks sets the CI results on ref (a branch or commit) of repo, as CI
+// would report them. A required check with no result is pending.
+func (f *FakeForge) SetChecks(t *testing.T, repo, ref string, results ...dispatcher.CheckResult) {
+	t.Helper()
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out, err := exec.Command("git", "-C", f.repoDir[repo], "rev-parse", ref).Output()
+	if err != nil {
+		t.Fatalf("rev-parse %s: %v", ref, err)
+	}
+	f.checks[repo+"@"+strings.TrimSpace(string(out))] = results
+}
+
+// CheckRuns implements dispatcher.Forge.
+func (f *FakeForge) CheckRuns(_ context.Context, repo, commit string, names []string) ([]dispatcher.CheckResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []dispatcher.CheckResult
+	for _, name := range names {
+		r := dispatcher.CheckResult{Name: name, State: dispatcher.CheckPending}
+		for _, got := range f.checks[repo+"@"+commit] {
+			if got.Name == name {
+				r = got
+			}
+		}
+		out = append(out, r)
+	}
+	return out, nil
+}
+
+// PullRequest returns the pull request with head branch, for assertions.
+func (f *FakeForge) PullRequest(repo, head string) (dispatcher.PullRequest, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	pr, ok := f.prs[key(repo, 0)+head]
+	if !ok {
+		return dispatcher.PullRequest{}, false
+	}
+	return *pr, true
 }

@@ -120,7 +120,7 @@ func (d *Dispatcher) activeRun(ctx context.Context, token string) (Run, error) {
 		return Run{}, err
 	}
 	if !run.State.Active() {
-		return Run{}, errors.New("this Run has finished and accepts no more calls")
+		return Run{}, errors.New("this Run has finished or is waiting on CI, and accepts no more calls")
 	}
 	// The operator may have stopped the Run since the last sweep.
 	stopped, err := d.operatorStopped(ctx, run)
@@ -194,7 +194,9 @@ func (d *Dispatcher) reportResult(ctx context.Context, _ *mcp.CallToolRequest, i
 	}); err != nil {
 		return nil, reportOutput{}, err
 	}
-	if err := d.finish(ctx, run, RunSucceeded, result); err != nil {
+	// Done means green CI (ADR 0005): the Session is suspended and the sweep
+	// watches the required checks on the Submission's head.
+	if err := d.store.AwaitCI(ctx, run.ID, in.SubmissionID, in.Summary); err != nil {
 		return nil, reportOutput{}, err
 	}
 	return nil, reportOutput{Recorded: true}, nil

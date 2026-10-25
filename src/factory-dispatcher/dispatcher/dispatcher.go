@@ -130,6 +130,13 @@ func (d *Dispatcher) reconcileRuns(ctx context.Context) error {
 		if run.SessionID == "" {
 			continue // still being claimed
 		}
+		if run.State == RunAwaitingCI {
+			// No Turn is running, so there is no active time to limit.
+			if err := d.reconcileAwaitingCI(ctx, run); err != nil {
+				errs = append(errs, fmt.Errorf("ci of %s: %w", run.ID, err))
+			}
+			continue
+		}
 		// A Ticket that cannot be read does not stop the other checks, and a
 		// Session that cannot be read does not stop the operator.
 		stopped, err := d.operatorStopped(ctx, run)
