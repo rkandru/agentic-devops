@@ -7,9 +7,11 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -358,6 +360,20 @@ func TestTranscriptHasEveryTurn(t *testing.T) {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("transcript missing %q:\n%s", want, out)
 		}
+	}
+}
+
+func TestAcceptedPushCallbacksAreLogged(t *testing.T) {
+	e := newEnv(t)
+	var buf strings.Builder
+	log.SetOutput(&buf)
+	defer log.SetOutput(os.Stderr)
+	url := "http://dispatcher.test:8081/push/sess-7"
+	if got := e.post(t, "sess-7", e.token(t, url, nil), "TASK_STATE_COMPLETED"); got != 200 {
+		t.Fatalf("status %d", got)
+	}
+	if got := buf.String(); !strings.Contains(got, "push callback for session sess-7: TASK_STATE_COMPLETED") {
+		t.Errorf("log = %q, want the accepted callback", got)
 	}
 }
 
