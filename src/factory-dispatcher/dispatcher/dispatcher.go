@@ -23,11 +23,23 @@ type Dispatcher struct {
 	clock     Clock
 	// sweeping serialises sweeps.
 	sweeping sync.Mutex
+	// wake carries requests for an early sweep; see Wake.
+	wake chan struct{}
 }
 
 // New wires a Dispatcher to its ports.
 func New(cfg Config, forge Forge, runtime AgentRuntime, artifacts ArtifactStore, store Store, clock Clock) *Dispatcher {
-	return &Dispatcher{cfg: cfg, forge: forge, runtime: runtime, artifacts: artifacts, store: store, clock: clock}
+	return &Dispatcher{cfg: cfg, forge: forge, runtime: runtime, artifacts: artifacts, store: store, clock: clock,
+		wake: make(chan struct{}, 1)}
+}
+
+// Wake asks Serve to sweep now instead of at the next tick, as when a Coder's
+// completion callback arrives. Wakes that arrive while one is pending merge.
+func (d *Dispatcher) Wake() {
+	select {
+	case d.wake <- struct{}{}:
+	default:
+	}
 }
 
 // Serve sweeps at the start, which also recovers Runs a restart interrupted, and
@@ -47,6 +59,10 @@ func (d *Dispatcher) Serve(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-ticks:
+			if err := d.Sweep(ctx); err != nil {
+				log.Printf("sweep: %v", err)
+			}
+		case <-d.wake:
 			if err := d.Sweep(ctx); err != nil {
 				log.Printf("sweep: %v", err)
 			}

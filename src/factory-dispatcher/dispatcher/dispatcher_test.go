@@ -392,6 +392,24 @@ func TestServeSweepsAtStartAndThenOnTheConfiguredInterval(t *testing.T) {
 	waitFor(t, func() bool { return len(w.coder.Turns()) == 2 }, "the second ticket to be claimed after the interval")
 }
 
+func TestWakeSweepsWithoutWaitingForTheInterval(t *testing.T) {
+	w := newWorld(t, func(c *dispatcher.Config) { c.SweepInterval = time.Hour; c.MaxConcurrentRuns = 2 })
+	w.coder.SetWorking(true)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- w.d.Serve(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	waitFor(t, func() bool { return w.clock.Tickers() == 1 }, "Serve to start its ticker")
+
+	w.forge.AddTicket(readyTicket(9))
+	w.d.Wake()
+	w.d.Wake() // merges with the first
+	waitFor(t, func() bool { return len(w.coder.Turns()) == 1 }, "the ticket to be claimed by the woken sweep")
+}
+
 func waitFor(t *testing.T, cond func() bool, what string) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
