@@ -32,6 +32,8 @@ spec:
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
+        # Lets uid 10001 read the mounted GitHub App key (mode 0440, group fsGroup).
+        fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -76,7 +78,7 @@ spec:
         - name: github-app
           secret:
             secretName: factory-github-app
-            defaultMode: 0400
+            defaultMode: 0440
         - name: git-cache
           emptyDir: {}
         - name: tmp
