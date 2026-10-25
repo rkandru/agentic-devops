@@ -4,29 +4,23 @@ The Agent Factory takes a GitHub issue labelled `ready-for-agent` (a Ticket) and
 
 Vocabulary (Ticket, Run, Turn, CI Round, Run Result, Hand-off, Frontier, Blocking Edge, Protected Path, Factory Contract, ...) is defined in [GLOSSARY.md](../../GLOSSARY.md); it is not repeated here. Decisions are in [docs/adr/](../adr/) (0001-0011). The original design is [.scratch/agent-factory/spec.md](../../.scratch/agent-factory/spec.md) and the tickets are in [.scratch/agent-factory/issues/](../../.scratch/agent-factory/issues/).
 
-**Truth order:** the code is what runs. Where spec, tickets and code disagree, the sub-docs say so (collected in [tickets-and-status.md](tickets-and-status.md#spec-and-ticket-statements-the-code-contradicts)).
-
-Reading order if you are new to Go: [go-primer.md](go-primer.md), then this page, then [dispatcher-sweep-and-claim.md](dispatcher-sweep-and-claim.md).
+**Truth order:** the code is what runs. Where spec, tickets and code disagree, the other docs say so (collected in [tickets-and-status.md](status-and-roadmap.md#spec-and-ticket-statements-the-code-contradicts)).
 
 ## Contents
 
 | Doc | Read it to learn |
 |---|---|
-| [go-primer.md](go-primer.md) | Just enough Go to read this repo: packages, ports (interfaces), errors, `context`, goroutines, mutexes, table tests, `go test` |
-| [dispatcher-sweep-and-claim.md](dispatcher-sweep-and-claim.md) | `Serve`/`Wake`/`Sweep`, Frontier, Blocking Edges, concurrency cap, claim, crash-safe `startRun`, restart recovery, operator stop, active-time limit, first-Turn text, branch naming |
-| [run-lifecycle-and-store.md](run-lifecycle-and-store.md) | The ports (`ports.go`), Run states and every transition, Run Artifacts, Session reaper, Postgres columns |
-| [factory-tools.md](factory-tools.md) | `submit_changes` and `report_result`: order of checks, every error message |
-| [ci-rounds-and-handoffs.md](ci-rounds-and-handoffs.md) | awaiting-ci polling, CI Rounds, ready-on-green, needs-info / blocked / error Hand-offs, comment replay |
-| [factory-contract-and-protected-paths.md](factory-contract-and-protected-paths.md) | `factory-contract.yaml` parsing and the Protected Path matcher |
-| [adapter-github.md](adapter-github.md) | The Forge on GitHub: App auth, issues, dependencies, git bundle push, PRs, checks |
-| [adapter-kagent.md](adapter-kagent.md) | The AgentRuntime on kagent: A2A 1.0 over gRPC, Sessions, push-callback JWT, transcript renderer |
-| [adapter-postgres-s3.md](adapter-postgres-s3.md) | SQL guards in the Store and the S3 ArtifactStore |
-| [main-and-config.md](main-and-config.md) | `main.go`, every env var, defaults, behaviour on bad config |
-| [testing.md](testing.md) | The fakes (Seam 1), how to add a test, test index by behaviour |
-| [deploy-and-ops.md](deploy-and-ops.md) | Images, manifests, network policies, secrets, scripts, debugging a stuck Run |
-| [live-findings.md](live-findings.md) | What was verified live vs only in tests; incidents and fixes |
-| [tickets-and-status.md](tickets-and-status.md) | Tickets 01-18, status, contradictions between spec and code |
-| [roadmap.md](roadmap.md) | Pending tickets, known gaps, production-grade work (size, priority) |
+| [README.md](README.md) (this page) | What the Factory is, architecture, one Run end to end, Run states, current status, how to make a change |
+| [dispatcher.md](dispatcher.md) | Every condition and decision of the Dispatcher's Go code, in seven sections: (1) Go primer, (2) `Serve`/`Wake`/`Sweep`, Frontier, Blocking Edges, concurrency cap, claim, crash-safe `startRun`, restart recovery, operator stop, active-time limit, first-Turn text, branch naming, config defaults, (3) ports (`ports.go`), Run states and every transition, Run Artifacts, Session reaper, Postgres columns, (4) `submit_changes` and `report_result`: order of checks, every error message, (5) awaiting-ci polling, CI Rounds, ready-on-green, needs-info / blocked / error Hand-offs, comment replay, (6) `factory-contract.yaml` parsing and the Protected Path matcher, (7) `main.go`, every env var, defaults, behaviour on bad config |
+| [adapters-and-tests.md](adapters-and-tests.md) | The Forge on GitHub (App auth, issues, dependencies, git bundle push, PRs, checks); the AgentRuntime on kagent (A2A 1.0 over gRPC, Sessions, push-callback JWT, transcript renderer); SQL guards in the Store and the S3 ArtifactStore; the test fakes (Seam 1), how to add a test, test index by behaviour |
+| [ops-and-findings.md](ops-and-findings.md) | Images, manifests, network policies, secrets, scripts, debugging a stuck Run; what was verified live vs only in tests; incidents and fixes |
+| [status-and-roadmap.md](status-and-roadmap.md) | Tickets 01-18, status, contradictions between spec and code; pending tickets, known gaps, production-grade work (size, priority), and where each gap is ticketed |
+
+## Reading path
+
+- New to Go: this page, then [dispatcher.md section 1](dispatcher.md#1-go-primer-for-this-repo) (the Go primer), then [dispatcher.md section 2](dispatcher.md#2-sweep-frontier-claim-recovery).
+- Otherwise: this page, then [dispatcher.md](dispatcher.md).
+- Then as needed: [adapters-and-tests.md](adapters-and-tests.md) for GitHub, kagent, Postgres, S3 and the tests; [ops-and-findings.md](ops-and-findings.md) for deploying and debugging; [status-and-roadmap.md](status-and-roadmap.md) for what is built and what is left.
 
 ## Architecture
 
@@ -59,7 +53,7 @@ flowchart LR
   KC -.->|"Snapshots"| S3
 ```
 
-Enforcement outside the Go code: Cilium network policies (default-deny egress; Argo CD owns `deploy/manifests/netpol-agentic.yaml`), kagent `EgressPolicy` for the sandbox, GitHub App permissions. See [deploy-and-ops.md](deploy-and-ops.md).
+Enforcement outside the Go code: Cilium network policies (default-deny egress; Argo CD owns `deploy/manifests/netpol-agentic.yaml`), kagent `EgressPolicy` for the sandbox, GitHub App permissions. See [ops-and-findings.md section 1](ops-and-findings.md#1-deploy-and-operate).
 
 ## One Run, end to end
 
@@ -102,7 +96,7 @@ sequenceDiagram
   end
 ```
 
-Failure and Hand-off paths (needs_info, blocked, Turn ended with no result, limits, operator stop) are in the state diagram below and in [ci-rounds-and-handoffs.md](ci-rounds-and-handoffs.md).
+Failure and Hand-off paths (needs_info, blocked, Turn ended with no result, limits, operator stop) are in the state diagram below and in [dispatcher.md section 5](dispatcher.md#5-ci-rounds-and-hand-offs).
 
 ## Run states
 
@@ -130,7 +124,7 @@ State names in the database are `claimed`, `implementing`, `awaiting-ci`, `succe
 
 | Run state at end | Ticket label after | Comment on Ticket |
 |---|---|---|
-| succeeded | `agent-running` stays (not removed; see [roadmap](roadmap.md#b-known-gaps-in-the-code-and-live-runs)) | none (the PR is the signal) |
+| succeeded | `agent-running` stays (not removed; see [roadmap](status-and-roadmap.md#b-known-gaps-in-the-code-and-live-runs)) | none (the PR is the signal) |
 | needs-info | `needs-info` | questions |
 | handed-off | `ready-for-human` | why it stopped |
 | cancelled | untouched | none |
@@ -139,28 +133,28 @@ State names in the database are `claimed`, `implementing`, `awaiting-ci`, `succe
 
 | Component | Sub-doc | Source |
 |---|---|---|
-| Sweep loop, claim, restart recovery | [dispatcher-sweep-and-claim.md](dispatcher-sweep-and-claim.md) | `src/factory-dispatcher/dispatcher/dispatcher.go`, `config.go`, `branch.go`, `turn.go` |
-| Ports and Run types | [run-lifecycle-and-store.md](run-lifecycle-and-store.md) | `dispatcher/ports.go`, `artifacts.go`, `reap.go` |
-| Factory tools | [factory-tools.md](factory-tools.md) | `dispatcher/tools.go` |
-| CI Rounds, Hand-offs | [ci-rounds-and-handoffs.md](ci-rounds-and-handoffs.md) | `dispatcher/ci.go`, `handoff.go` |
-| Factory Contract, Protected Paths | [factory-contract-and-protected-paths.md](factory-contract-and-protected-paths.md) | `dispatcher/contract.go` |
-| GitHub | [adapter-github.md](adapter-github.md) | `github/{app,client,git,forge}.go` |
-| kagent | [adapter-kagent.md](adapter-kagent.md) | `kagent/{runtime,sessions,push,transcript}.go` |
-| Database, S3 | [adapter-postgres-s3.md](adapter-postgres-s3.md) | `postgres/store.go`, `s3store/store.go` |
-| Process wiring | [main-and-config.md](main-and-config.md) | `cmd/factory-dispatcher/{main,settings}.go` |
-| Test fakes | [testing.md](testing.md) | `dispatchertest/*.go`, `*_test.go` |
-| Cluster, images, scripts | [deploy-and-ops.md](deploy-and-ops.md) | `deploy/`, `scripts/`, `src/factory-dispatcher/Dockerfile` |
+| Sweep loop, claim, restart recovery | [dispatcher.md section 2](dispatcher.md#2-sweep-frontier-claim-recovery) | `src/factory-dispatcher/dispatcher/dispatcher.go`, `config.go`, `branch.go`, `turn.go` |
+| Ports and Run types | [dispatcher.md section 3](dispatcher.md#3-run-lifecycle-ports-and-store) | `dispatcher/ports.go`, `artifacts.go`, `reap.go` |
+| Factory tools | [dispatcher.md section 4](dispatcher.md#4-factory-tools-submit_changes-and-report_result) | `dispatcher/tools.go` |
+| CI Rounds, Hand-offs | [dispatcher.md section 5](dispatcher.md#5-ci-rounds-and-hand-offs) | `dispatcher/ci.go`, `handoff.go` |
+| Factory Contract, Protected Paths | [dispatcher.md section 6](dispatcher.md#6-factory-contract-and-protected-paths) | `dispatcher/contract.go` |
+| GitHub | [adapters-and-tests.md section 1](adapters-and-tests.md#1-github-adapter-forge) | `github/{app,client,git,forge}.go` |
+| kagent | [adapters-and-tests.md section 2](adapters-and-tests.md#2-kagent-adapter-agentruntime) | `kagent/{runtime,sessions,push,transcript}.go` |
+| Database, S3 | [adapters-and-tests.md section 3](adapters-and-tests.md#3-postgres-store-and-s3-artifactstore) | `postgres/store.go`, `s3store/store.go` |
+| Process wiring | [dispatcher.md section 7](dispatcher.md#7-process-wiring-and-configuration) | `cmd/factory-dispatcher/{main,settings}.go` |
+| Test fakes | [adapters-and-tests.md section 4](adapters-and-tests.md#4-testing-seam-1-the-fakes-and-the-test-index) | `dispatchertest/*.go`, `*_test.go` |
+| Cluster, images, scripts | [ops-and-findings.md section 1](ops-and-findings.md#1-deploy-and-operate) | `deploy/`, `scripts/`, `src/factory-dispatcher/Dockerfile` |
 
-## Current status (2026-10-25, last commit `e07df43`)
+## Current status (2026-10-25)
 
 - **Built:** everything in the table above. `go build ./...` and `go vet ./...` pass.
 - **Verified live** on the homelab (Talos-in-Docker, kagent 1.0.0-alpha16): claim and relabel, Session start, factory tools over MCP, draft PR authored by the App, CI watch and ready-on-green, S3 artifacts, native dependencies as Blocking Edges, three parallel Runs, branch reuse, merge-conflict follow-up via comment plus re-label, `DeleteSession`, push-JWT verification against the real JWKS.
 - **Only tested in code (not seen live):** cancelling a still-working task, CI Rounds on a real failing check, needs_info/blocked from a real Coder, active-time cancellation, polling recovering a dropped callback, the session reaper, restart recovery, the Dispatcher port being unreachable from outside the cluster.
 - **Not built:** telemetry and dashboard (ticket 14), live smoke script (15), `talos-homelab` Coder and Contract (16), pilot go-live (17), continuing a conversation (18; trigger undecided).
 
-Details: [live-findings.md](live-findings.md), [tickets-and-status.md](tickets-and-status.md), [roadmap.md](roadmap.md).
+Details: [ops-and-findings.md section 2](ops-and-findings.md#2-live-findings-what-was-verified-what-broke-what-to-remember), [status-and-roadmap.md section 1](status-and-roadmap.md#1-tickets-01-18-goal-status-where-implemented), [status-and-roadmap.md section 2](status-and-roadmap.md#2-roadmap-pending-work-known-gaps-production-grade-items).
 
-Roadmap in one paragraph: finish tickets 14-17 (observability, smoke test, pilot repo), fix known gaps (stale `agent-running` after success, the Dispatcher's own comments fed back to the Coder, a bad blocker poisoning a repo's listing, no timeout on awaiting-ci), then production hardening (auth in front of kagent, secret management, HA, backups, CI for the Go code, observability, rate limits). The sized table is in [roadmap.md](roadmap.md).
+Roadmap in one paragraph: finish tickets 14-17 (observability, smoke test, pilot repo), fix known gaps (stale `agent-running` after success, the Dispatcher's own comments fed back to the Coder, a bad blocker poisoning a repo's listing, no timeout on awaiting-ci: fix in PR #4, not merged), then production hardening (auth in front of kagent, secret management, HA, backups, CI for the Go code, observability, rate limits). The sized table is in [status-and-roadmap.md section 2](status-and-roadmap.md#2-roadmap-pending-work-known-gaps-production-grade-items). Tickets 19-29 (PR #5, not merged) group these items; see [Where each gap is ticketed](status-and-roadmap.md#where-each-gap-is-ticketed).
 
 ## How to make a change
 
@@ -188,11 +182,11 @@ go test ./...                       # needs Docker (Postgres and SeaweedFS conta
 go test ./dispatcher -run TestFourth -v   # one test by name pattern
 ```
 
-Build and deploy (details and prerequisites in [deploy-and-ops.md](deploy-and-ops.md)):
+Build and deploy (details and prerequisites in [ops-and-findings.md section 1](ops-and-findings.md#1-deploy-and-operate)):
 
 ```sh
 scripts/build-factory-dispatcher.sh              # prints ghcr.io/rkandru/factory-dispatcher@sha256:...
 scripts/factory-dispatcher-deploy.sh <that ref>  # rerunnable; applies Dispatcher and Coder
 ```
 
-Directing an AI agent: give it the sub-doc for the area plus the matching test file. Every behaviour change needs a Seam 1 test first (see [testing.md](testing.md#add-a-test)); tests assert only labels, comments, Turns, branches, PRs, artifacts and cancellations, never internal state.
+Directing an AI agent: give it the section for the area plus the matching test file. Every behaviour change needs a Seam 1 test first (see [testing.md](adapters-and-tests.md#add-a-test)); tests assert only labels, comments, Turns, branches, PRs, artifacts and cancellations, never internal state.
