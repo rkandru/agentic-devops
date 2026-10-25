@@ -23,6 +23,9 @@ func TestSettingsDefaultsAndRepos(t *testing.T) {
 	if len(s.Repos) != 2 || s.Repos[1].Name != "rkandru/talos-homelab" || s.Repos[1].Agent != "coder" {
 		t.Errorf("repos = %+v", s.Repos)
 	}
+	if s.CIWait != 30*time.Minute {
+		t.Errorf("CIWait = %v, want 30 minutes", s.CIWait)
+	}
 	if s.SessionRetention != 7*24*time.Hour {
 		t.Errorf("SessionRetention = %v, want a week", s.SessionRetention)
 	}
@@ -43,6 +46,7 @@ func TestSettingsRejectBadInput(t *testing.T) {
 		"malformed repo":   {func(m map[string]string) { m["FACTORY_REPOS"] = "justaname" }, "owner/name=agent"},
 		"bad sweep":        {func(m map[string]string) { m["SWEEP_INTERVAL"] = "soon" }, "SWEEP_INTERVAL"},
 		"bad retention":    {func(m map[string]string) { m["SESSION_RETENTION"] = "-1h" }, "SESSION_RETENTION"},
+		"bad ci wait":      {func(m map[string]string) { m["CI_WAIT_LIMIT"] = "soon" }, "CI_WAIT_LIMIT"},
 		"zero concurrency": {func(m map[string]string) { m["MAX_CONCURRENT_RUNS"] = "0" }, "MAX_CONCURRENT_RUNS"},
 	} {
 		m := required()

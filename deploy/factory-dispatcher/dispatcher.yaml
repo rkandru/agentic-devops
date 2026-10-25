@@ -45,6 +45,10 @@ spec:
           env:
             - name: FACTORY_REPOS
               value: "__FACTORY_REPOS__"
+            # A done Run waits this long for its required checks to report
+            # before the Ticket is handed back. 0 means no limit.
+            - name: CI_WAIT_LIMIT
+              value: "30m"
             # A finished Run keeps its kagent Session (readable in the UI) this
             # long; its transcript stays in S3. 0 keeps Sessions for ever.
             # How many Runs may be unfinished at once, across all repos.

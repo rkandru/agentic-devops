@@ -1918,3 +1918,83 @@ func TestZeroRetentionKeepsSessionsForEver(t *testing.T) {
 		t.Errorf("deleted %v, want none", got)
 	}
 }
+
+func TestARunWhoseRequiredChecksNeverReportIsHandedBackAfterTheCIWait(t *testing.T) {
+	w := newWorld(t, func(c *dispatcher.Config) { c.Limits.CIWait = 30 * time.Minute })
+	w.forge.AddTicket(readyTicket(7))
+	w.coderSubmitsAndReportsDone(t)
+	sweepTwice(t, w) // the Run is awaiting-ci; no check has reported
+
+	w.clock.Advance(29 * time.Minute)
+	sweepTwice(t, w)
+	if got := w.forge.Ticket(repo, 7); !got.HasLabel(dispatcher.LabelRunning) {
+		t.Fatalf("labels = %v after 29 minutes, want the Run still waiting", got.Labels)
+	}
+
+	w.clock.Advance(2 * time.Minute)
+	sweepTwice(t, w)
+	comment := w.handedOff(t, 7, dispatcher.LabelHuman)
+	for _, want := range []string{"did not report within 30 minutes", "ci-gate", dispatcher.ContractPath} {
+		if !strings.Contains(comment, want) {
+			t.Errorf("Hand-off comment %q lacks %q", comment, want)
+		}
+	}
+	// The slot is free again: another Ticket can start.
+	w.forge.AddTicket(readyTicket(8))
+	w.coder.Script = nil
+	w.coder.SetWorking(true)
+	sweepTwice(t, w)
+	if n := len(w.coder.Turns()); n != 2 {
+		t.Errorf("coder received %d turns, want the next Ticket started once the stuck Run was handed back", n)
+	}
+}
+
+func TestARunWhoseChecksPassedIsNotHandedBackForWaiting(t *testing.T) {
+	w := newWorld(t, func(c *dispatcher.Config) { c.Limits.CIWait = time.Minute })
+	w.forge.AddTicket(readyTicket(7))
+	w.coderSubmitsAndReportsDone(t)
+	sweepTwice(t, w)
+	// The contract requires only ci-gate, and it has reported: nothing is pending.
+	w.forge.SetChecks(t, repo, branch7, passed("ci-gate"))
+	w.clock.Advance(time.Hour)
+	sweepTwice(t, w)
+	if got := w.forge.Ticket(repo, 7); got.HasLabel(dispatcher.LabelHuman) {
+		t.Error("a Run whose checks passed was handed back for waiting too long")
+	}
+}
+
+func TestACIRoundRestartsTheCIWait(t *testing.T) {
+	w := newWorld(t, func(c *dispatcher.Config) { c.Limits.CIWait = 30 * time.Minute })
+	w.forge.AddTicket(readyTicket(7))
+	w.coderSubmitsAndReportsDone(t)
+	sweepTwice(t, w)
+
+	w.forge.SetChecks(t, repo, branch7, failed("ci-gate", "boom"))
+	w.clock.Advance(25 * time.Minute)
+	sweepTwice(t, w) // a CI Round: the Coder fixes it and reports done again, waiting afresh
+
+	w.forge.SetChecks(t, repo, branch7) // nothing reported yet
+	w.clock.Advance(20 * time.Minute)   // 45 minutes since the first done, 20 since the second
+	sweepTwice(t, w)
+	if got := w.forge.Ticket(repo, 7); !got.HasLabel(dispatcher.LabelRunning) {
+		t.Fatalf("labels = %v, want the Run still waiting: the wait restarted with the CI Round", got.Labels)
+	}
+
+	w.clock.Advance(11 * time.Minute)
+	sweepTwice(t, w)
+	if got := w.forge.Ticket(repo, 7); !got.HasLabel(dispatcher.LabelHuman) {
+		t.Errorf("labels = %v, want the Ticket handed back 31 minutes after the second done", got.Labels)
+	}
+}
+
+func TestZeroCIWaitWaitsForEver(t *testing.T) {
+	w := newWorld(t, func(c *dispatcher.Config) { c.Limits.CIWait = 0 })
+	w.forge.AddTicket(readyTicket(7))
+	w.coderSubmitsAndReportsDone(t)
+	sweepTwice(t, w)
+	w.clock.Advance(1000 * time.Hour)
+	sweepTwice(t, w)
+	if got := w.forge.Ticket(repo, 7); !got.HasLabel(dispatcher.LabelRunning) {
+		t.Errorf("labels = %v, want the Run still waiting with no limit", got.Labels)
+	}
+}

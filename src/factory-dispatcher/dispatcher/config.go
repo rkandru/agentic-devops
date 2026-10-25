@@ -22,6 +22,11 @@ type RepoConfig struct {
 type RunLimits struct {
 	ActiveTime time.Duration
 	CIRounds   int
+	// CIWait is how long a done Run waits for its required checks to report
+	// before the Ticket is handed back. A check that never reports (a wrong
+	// name in the Factory Contract, a workflow that did not trigger) would
+	// otherwise hold a concurrency slot for ever. Zero means no limit.
+	CIWait time.Duration
 }
 
 // Config is the Dispatcher's configuration.
@@ -48,7 +53,7 @@ func DefaultConfig() Config {
 		SweepInterval:     60 * time.Second,
 		MaxConcurrentRuns: 1,
 		SessionRetention:  7 * 24 * time.Hour,
-		Limits:            RunLimits{ActiveTime: 60 * time.Minute, CIRounds: 3},
+		Limits:            RunLimits{ActiveTime: 60 * time.Minute, CIRounds: 3, CIWait: 30 * time.Minute},
 		// The guards on the factory itself: the Contract, the CI gate that
 		// vets agent work and CODEOWNERS (ADR 0010).
 		ProtectedPaths: []string{ContractPath, ".github/workflows/", ".github/CODEOWNERS"},

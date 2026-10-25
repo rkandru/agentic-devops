@@ -199,7 +199,7 @@ func (d *Dispatcher) reportResult(ctx context.Context, _ *mcp.CallToolRequest, i
 	}
 	// Done means green CI (ADR 0005): the Session is suspended and the sweep
 	// watches the required checks on the Submission's head.
-	if err := d.store.AwaitCI(ctx, run.ID, in.SubmissionID, in.Summary); err != nil {
+	if err := d.store.AwaitCI(ctx, run.ID, in.SubmissionID, in.Summary, d.clock.Now()); err != nil {
 		return nil, reportOutput{}, err
 	}
 	return nil, reportOutput{Recorded: true}, nil

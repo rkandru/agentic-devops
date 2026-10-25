@@ -35,6 +35,7 @@ ALTER TABLE runs ADD COLUMN IF NOT EXISTS summary text NOT NULL DEFAULT '';
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS branch text NOT NULL DEFAULT '';
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS finished_at timestamptz;
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS session_deleted_at timestamptz;
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS awaiting_ci_since timestamptz;
 CREATE UNIQUE INDEX IF NOT EXISTS runs_token ON runs (token);
 CREATE TABLE IF NOT EXISTS submissions (
 	id               text PRIMARY KEY,
@@ -89,29 +90,32 @@ func (s *Store) SetImplementing(ctx context.Context, runID, sessionID string, tu
 	return nil
 }
 
-const runColumns = `id, repo, ticket_number, token, base_commit, session_id, state, turn_started_at, ci_rounds, submission_id, summary, branch`
+const runColumns = `id, repo, ticket_number, token, base_commit, session_id, state, turn_started_at, ci_rounds, submission_id, summary, branch, awaiting_ci_since`
 
 func scanRun(row pgx.Row) (dispatcher.Run, error) {
 	var r dispatcher.Run
 	var state string
-	var startedAt *time.Time
+	var startedAt, awaitingSince *time.Time
 	if err := row.Scan(&r.ID, &r.Repo, &r.TicketNumber, &r.Token, &r.BaseCommit, &r.SessionID, &state, &startedAt,
-		&r.CIRounds, &r.SubmissionID, &r.Summary, &r.Branch); err != nil {
+		&r.CIRounds, &r.SubmissionID, &r.Summary, &r.Branch, &awaitingSince); err != nil {
 		return dispatcher.Run{}, err
 	}
 	r.State = dispatcher.RunState(state)
 	if startedAt != nil {
 		r.TurnStartedAt = *startedAt
 	}
+	if awaitingSince != nil {
+		r.AwaitingCISince = *awaitingSince
+	}
 	return r, nil
 }
 
 // AwaitCI implements dispatcher.Store.
-func (s *Store) AwaitCI(ctx context.Context, runID, submissionID, summary string) error {
+func (s *Store) AwaitCI(ctx context.Context, runID, submissionID, summary string, at time.Time) error {
 	tag, err := s.pool.Exec(ctx,
-		`UPDATE runs SET state = $2, submission_id = $3, summary = $4
+		`UPDATE runs SET state = $2, submission_id = $3, summary = $4, awaiting_ci_since = $5
 		 WHERE id = $1 AND state IN ('claimed', 'implementing')`,
-		runID, string(dispatcher.RunAwaitingCI), submissionID, summary)
+		runID, string(dispatcher.RunAwaitingCI), submissionID, summary, at)
 	if err != nil {
 		return err
 	}
