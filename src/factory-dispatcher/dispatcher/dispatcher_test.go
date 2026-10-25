@@ -954,13 +954,30 @@ func TestSubmissionOutsideProtectedPathsIsStillAccepted(t *testing.T) {
 
 func TestContractWithAMalformedProtectedPathPatternIsInvalid(t *testing.T) {
 	w := newWorldWithoutContract(t)
-	w.forge.CommitToMain(t, repo, "factory-contract.yaml", "version: 1\nprotectedPaths:\n  - \"infra[\"\n")
+	w.forge.CommitToMain(t, repo, "factory-contract.yaml", "version: 1\nrequiredChecks: [ci-gate]\nprotectedPaths:\n  - \"infra[\"\n")
 	w.forge.AddTicket(readyTicket(7))
 
 	sweepTwice(t, w)
 
 	if got := w.forge.Ticket(repo, 7); !got.HasLabel(dispatcher.LabelReady) || len(w.coder.Turns()) != 0 {
 		t.Errorf("labels = %v, turns = %d, want the Ticket left unclaimed", got.Labels, len(w.coder.Turns()))
+	}
+}
+
+// With no required checks "done" would not mean green CI (ADR 0005), so a
+// Contract that names none is invalid rather than a way round the gate.
+func TestContractWithoutRequiredChecksIsNeverClaimed(t *testing.T) {
+	w := newWorldWithoutContract(t)
+	w.forge.CommitToMain(t, repo, "factory-contract.yaml", "version: 1\nchecks: [./test.sh]\n")
+	w.forge.AddTicket(readyTicket(7))
+
+	sweepTwice(t, w)
+
+	if got := w.forge.Ticket(repo, 7); !got.HasLabel(dispatcher.LabelReady) || len(w.coder.Turns()) != 0 {
+		t.Errorf("labels = %v, turns = %d, want the Ticket left unclaimed", got.Labels, len(w.coder.Turns()))
+	}
+	if comments := w.forge.Posted(repo, 7); len(comments) != 1 || !strings.Contains(comments[0], "requiredChecks") {
+		t.Errorf("comments = %q, want exactly one saying requiredChecks is missing", comments)
 	}
 }
 

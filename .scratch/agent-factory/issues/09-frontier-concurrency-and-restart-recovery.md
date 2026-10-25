@@ -15,3 +15,9 @@
 - [ ] With the cap at 1 and two Frontier Tickets, only the older one is claimed until its Run ends
 - [ ] Running two sweeps back to back, or concurrently, never creates two Runs for one Ticket
 - [ ] After a simulated restart mid-Run, the Run carries on to completion, with no duplicate comments, labels, branches or pull requests
+
+## Also cover (found in tickets 08, 11, 12)
+
+- A crash between `FinishRun` and the relabel/comment of a Hand-off leaves the Ticket `agent-running` with no active Run (08).
+- A crash between `Store.StartCIRound` and `AgentRuntime.SendTurn` leaves a Run on a Turn nobody is working; it should be re-sent or handed off, not stranded (12).
+- A Run in `awaiting-ci` must resume being watched after a restart; this works today because the sweep reads it from the database, but the restart test should cover it (12).

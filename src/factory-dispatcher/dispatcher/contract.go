@@ -25,7 +25,7 @@ type Contract struct {
 	Setup []string `yaml:"setup"`
 	// Checks the Coder must run, and pass, before submitting.
 	Checks []string `yaml:"checks"`
-	// RequiredChecks names the CI checks that must be green before a pull request is ready.
+	// RequiredChecks names the CI checks that must be green before a pull request is ready. At least one is required.
 	RequiredChecks []string `yaml:"requiredChecks"`
 	// ProtectedPaths are extra Protected Paths, on top of the factory-wide defaults.
 	ProtectedPaths []string `yaml:"protectedPaths"`
@@ -48,6 +48,9 @@ func ParseContract(data []byte) (Contract, error) {
 	}
 	if c.Version != 1 {
 		return Contract{}, fmt.Errorf("%w: version must be 1, got %d", ErrInvalidContract, c.Version)
+	}
+	if len(c.RequiredChecks) == 0 {
+		return Contract{}, fmt.Errorf("%w: requiredChecks must name at least one CI check, or a pull request is never gated on green CI", ErrInvalidContract)
 	}
 	for _, p := range c.ProtectedPaths {
 		if _, err := path.Match(p, ""); err != nil {

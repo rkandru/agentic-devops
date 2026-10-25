@@ -21,9 +21,9 @@ A done `report_result` no longer ends the Run: `Store.AwaitCI` moves it to `awai
 
 ## Known gaps
 
-- No required checks in the Contract means the Run succeeds at once.
 - A failure is acted on as soon as any required check fails, without waiting for the others to finish.
 - The active-time limit is still per Turn, not cumulative across CI Rounds.
 - A crash between `StartCIRound` and `SendTurn` leaves a Run on a Turn nobody is working; the turn-ended check hands it off (ticket 09 for proper recovery).
+- A Factory Contract with no `requiredChecks` is invalid (the repo is never claimed), so "done" always means green CI.
 - The real Forge adapter (ticket 13) must implement `CheckRuns` (GitHub check runs plus job log tails) and the real AgentRuntime `SendTurn`.
 - `FakeForge.Bundle` now uses fixed commit dates so rebuilt history stays fast-forwardable.

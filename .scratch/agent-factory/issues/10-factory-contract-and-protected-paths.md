@@ -4,7 +4,7 @@
 
 **Blocked by:** 05
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [x] A Ready Ticket on a repo with no Factory Contract is never claimed, and the reason is visible to the operator
 - [x] A Submission touching a default Protected Path is rejected, with every refused path listed, and nothing is pushed
@@ -22,3 +22,4 @@
 - `submit_changes` re-reads the Contract on every call, so a Contract that breaks mid-Run rejects the Submission.
 - The "Contract missing" comment is de-duplicated by exact text against the Ticket's comments; a changed parse error posts a new comment.
 - The real Forge adapter (ticket 13) must implement `ReadFile` (default branch, whatever its name) and `SubmissionPaths` (all commits after the base, renames off).
+- A Contract must list at least one `requiredChecks` entry (added with ticket 12); without one it is invalid and the repo is never claimed. The talos-homelab Contract (ticket 16) needs it.

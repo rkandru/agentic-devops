@@ -8,7 +8,7 @@
 
 Labelling a `factory-sandbox` Ticket `ready-for-agent` produces a draft pull request authored by the GitHub App.
 
-**Blocked by:** 05, 06
+**Blocked by:** 05, 06, 12
 
 **Status:** ready-for-human
 
@@ -23,3 +23,5 @@ Labelling a `factory-sandbox` Ticket `ready-for-agent` produces a draft pull req
 - `Forge.ReplaceLabel` should be atomic (one API call, or add before remove). The Dispatcher cancels a Run the first time it sees `agent-running` missing, so a remove-then-add window can kill a healthy Run.
 - `Forge.GetTicket` must return closed Tickets with `Closed` set; `ListTickets` returns open ones only.
 - `AgentRuntime.CancelSession` must cancel the A2A task of the Session's current Turn.
+
+- Ticket 12 adds ports the real adapters must implement: `Forge.CheckRuns` (required GitHub check runs on a commit, with failing job log tails) and `AgentRuntime.SendTurn` (a later A2A message into the same Session). Marking the pull request ready is `UpsertPullRequest` with `Draft: false`.
