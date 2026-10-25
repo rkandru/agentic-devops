@@ -407,6 +407,13 @@ func (f *FakeForge) AddLabel(repo string, number int, label string) {
 	t.Labels = append(t.Labels, label)
 }
 
+// Retitle changes a Ticket's title, as an operator would.
+func (f *FakeForge) Retitle(repo string, number int, title string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tickets[key(repo, number)].Title = title
+}
+
 // Close closes a Ticket, as an operator would. A closed Ticket is no longer
 // listed, but GetTicket still returns it.
 func (f *FakeForge) Close(repo string, number int) {

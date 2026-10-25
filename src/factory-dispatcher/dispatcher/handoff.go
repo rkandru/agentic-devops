@@ -39,8 +39,6 @@ func humanHandOff(run Run, why string, result runResult) handOff {
 	return handOff{state: RunHandedOff, label: LabelHuman, result: result, comment: b.String()}
 }
 
-func agentBranch(run Run) string { return fmt.Sprintf("agent/%d", run.TicketNumber) }
-
 // handOff stores the Run's artifacts, ends the Run and then relabels the Ticket
 // and posts the one comment. Ending the Run first is what makes the comment
 // exactly-once; a crash between the two is finished by the next sweep

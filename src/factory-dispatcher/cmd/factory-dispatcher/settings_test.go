@@ -23,6 +23,9 @@ func TestSettingsDefaultsAndRepos(t *testing.T) {
 	if len(s.Repos) != 2 || s.Repos[1].Name != "rkandru/talos-homelab" || s.Repos[1].Agent != "coder" {
 		t.Errorf("repos = %+v", s.Repos)
 	}
+	if s.SessionRetention != 7*24*time.Hour {
+		t.Errorf("SessionRetention = %v, want a week", s.SessionRetention)
+	}
 	if s.SweepInterval != time.Minute || s.MaxRuns != 1 || s.Listen != ":8080" || s.S3Prefix != "factory-local/" {
 		t.Errorf("defaults = %+v", s)
 	}
@@ -39,6 +42,7 @@ func TestSettingsRejectBadInput(t *testing.T) {
 		"no repos":         {func(m map[string]string) { delete(m, "FACTORY_REPOS") }, "FACTORY_REPOS"},
 		"malformed repo":   {func(m map[string]string) { m["FACTORY_REPOS"] = "justaname" }, "owner/name=agent"},
 		"bad sweep":        {func(m map[string]string) { m["SWEEP_INTERVAL"] = "soon" }, "SWEEP_INTERVAL"},
+		"bad retention":    {func(m map[string]string) { m["SESSION_RETENTION"] = "-1h" }, "SESSION_RETENTION"},
 		"zero concurrency": {func(m map[string]string) { m["MAX_CONCURRENT_RUNS"] = "0" }, "MAX_CONCURRENT_RUNS"},
 	} {
 		m := required()

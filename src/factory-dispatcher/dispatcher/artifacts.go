@@ -48,5 +48,5 @@ func (d *Dispatcher) record(ctx context.Context, run Run, state RunState, result
 			return fmt.Errorf("store %s: %w", a.name, err)
 		}
 	}
-	return d.store.FinishRun(ctx, run.ID, state)
+	return d.store.FinishRun(ctx, run.ID, state, d.clock.Now())
 }

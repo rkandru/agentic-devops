@@ -19,6 +19,8 @@ import (
 	"github.com/a2aproject/a2a-go/v2/a2apb/v1"
 	"github.com/a2aproject/a2a-go/v2/a2apb/v1/pbconv"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/dynamicpb"
 
 	"github.com/rkandru/agentic-devops/src/factory-dispatcher/dispatcher"
@@ -29,13 +31,15 @@ import (
 type fakeKagent struct {
 	a2apb.UnimplementedA2AServiceServer
 
-	mu       sync.Mutex
-	sessions map[string]session // by id
-	byReq    map[string]string  // session id by request id
-	tasks    map[string][]*a2a.Task
-	sends    []*a2a.SendMessageRequest
-	cancels  []a2a.TaskID
-	next     int
+	mu         sync.Mutex
+	sessions   map[string]session // by id
+	byReq      map[string]string  // session id by request id
+	tasks      map[string][]*a2a.Task
+	sends      []*a2a.SendMessageRequest
+	cancels    []a2a.TaskID
+	deletedIDs []string
+	names      map[string]string
+	next       int
 }
 
 func (f *fakeKagent) sessionService() *grpc.ServiceDesc {
@@ -56,10 +60,31 @@ func (f *fakeKagent) sessionService() *grpc.ServiceDesc {
 					id = fmt.Sprintf("sess-%d", f.next)
 					agent := getMessage(req, "agent")
 					f.tasks[id] = nil // the A2A side knows a Session once it exists
+					if f.names == nil {
+						f.names = map[string]string{}
+					}
+					f.names[id] = getString(req, "name")
 					f.sessions[id] = session{ID: id, ContextID: id, AgentNamespace: getString(agent, "namespace"), AgentName: getString(agent, "name")}
 					f.byReq[getString(req, "request_id")] = id
 				}
 				return f.sessionResponse("CreateSessionResponse", f.sessions[id]), nil
+			}},
+			{MethodName: "DeleteSession", Handler: func(_ any, ctx context.Context, dec func(any) error, _ grpc.UnaryServerInterceptor) (any, error) {
+				req := newSessionMsg("DeleteSessionRequest")
+				if err := dec(req); err != nil {
+					return nil, err
+				}
+				f.mu.Lock()
+				defer f.mu.Unlock()
+				id := getString(req, "session_id")
+				s, ok := f.sessions[id]
+				if !ok {
+					return nil, status.Error(codes.NotFound, "no such session")
+				}
+				delete(f.sessions, id)
+				delete(f.tasks, id)
+				f.deletedIDs = append(f.deletedIDs, id)
+				return f.sessionResponse("DeleteSessionResponse", s), nil
 			}},
 			{MethodName: "GetSession", Handler: func(_ any, ctx context.Context, dec func(any) error, _ grpc.UnaryServerInterceptor) (any, error) {
 				req := newSessionMsg("GetSessionRequest")
@@ -227,11 +252,11 @@ func (e *env) post(t *testing.T, session, token, state string) int {
 func TestStartSessionSendsOnceAndRegistersACallback(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	id, err := e.r.StartSession(ctx, "coder", "run-1", "do the thing")
+	id, err := e.r.StartSession(ctx, "coder", "run-1", "a name", "do the thing")
 	if err != nil {
 		t.Fatal(err)
 	}
-	again, err := e.r.StartSession(ctx, "coder", "run-1", "do the thing")
+	again, err := e.r.StartSession(ctx, "coder", "run-1", "a name", "do the thing")
 	if err != nil || again != id {
 		t.Fatalf("second start = %q, %v; want %q", again, err, id)
 	}
@@ -250,7 +275,7 @@ func TestStartSessionSendsOnceAndRegistersACallback(t *testing.T) {
 func TestTurnStatusFollowsTheNewestTask(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	id, err := e.r.StartSession(ctx, "coder", "run-1", "go")
+	id, err := e.r.StartSession(ctx, "coder", "run-1", "a name", "go")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +309,7 @@ func TestTurnStatusFollowsTheNewestTask(t *testing.T) {
 func TestCancelTargetsTheCurrentTurnsTask(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	id, _ := e.r.StartSession(ctx, "coder", "run-1", "go")
+	id, _ := e.r.StartSession(ctx, "coder", "run-1", "a name", "go")
 	e.k.setState(id, a2a.TaskStateCompleted, "")
 	if err := e.r.SendTurn(ctx, id, "round 2"); err != nil {
 		t.Fatal(err)
@@ -307,7 +332,7 @@ func TestCancelTargetsTheCurrentTurnsTask(t *testing.T) {
 func TestARestartedDispatcherFindsTheAgentOfAnExistingSession(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	id, _ := e.r.StartSession(ctx, "coder", "run-1", "go")
+	id, _ := e.r.StartSession(ctx, "coder", "run-1", "a name", "go")
 	e.k.setState(id, a2a.TaskStateCompleted, "")
 
 	fresh := e.newRuntime(t, e.r.conn.Target(), "unused")
@@ -322,7 +347,7 @@ func TestARestartedDispatcherFindsTheAgentOfAnExistingSession(t *testing.T) {
 func TestTranscriptHasEveryTurn(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	id, _ := e.r.StartSession(ctx, "coder", "run-1", "first instruction")
+	id, _ := e.r.StartSession(ctx, "coder", "run-1", "a name", "first instruction")
 	e.k.setState(id, a2a.TaskStateCompleted, "")
 	e.r.SendTurn(ctx, id, "second instruction")
 	out, err := e.r.Transcript(ctx, id)
@@ -371,5 +396,31 @@ func TestPushCallbacksAreVerified(t *testing.T) {
 		if got := woke(); got != c.wake {
 			t.Errorf("%s: woke = %v, want %v", c.name, got, c.wake)
 		}
+	}
+}
+
+func TestDeleteSessionRemovesItAndToleratesOneThatIsGone(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	id, _ := e.r.StartSession(ctx, "coder", "run-1", "rkandru/factory-sandbox#1 run-1", "go")
+	if err := e.r.DeleteSession(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if len(e.k.deletedIDs) != 1 || e.k.deletedIDs[0] != id {
+		t.Errorf("deleted = %v, want %s", e.k.deletedIDs, id)
+	}
+	if err := e.r.DeleteSession(ctx, id); err != nil {
+		t.Errorf("deleting a Session that is gone: %v", err)
+	}
+}
+
+func TestStartSessionNamesTheSession(t *testing.T) {
+	e := newEnv(t)
+	id, err := e.r.StartSession(context.Background(), "coder", "run-9", "rkandru/factory-sandbox#1 run-9", "go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := e.k.names[id]; got != "rkandru/factory-sandbox#1 run-9" {
+		t.Errorf("session name = %q", got)
 	}
 }

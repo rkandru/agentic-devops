@@ -95,8 +95,8 @@ func (r *Runtime) callbackURL(sessionID string) string { return r.callbackBase +
 // StartSession implements dispatcher.AgentRuntime. The Run id is the session
 // request id, so repeating the call finds the Session; if that Session already
 // has a Turn it is returned without sending another.
-func (r *Runtime) StartSession(ctx context.Context, agent, runID, firstTurn string) (string, error) {
-	s, err := createSession(ctx, r.conn, r.namespace, agent, runID, "run "+runID)
+func (r *Runtime) StartSession(ctx context.Context, agent, runID, name, firstTurn string) (string, error) {
+	s, err := createSession(ctx, r.conn, r.namespace, agent, runID, name)
 	if err != nil {
 		return "", err
 	}
@@ -113,6 +113,17 @@ func (r *Runtime) StartSession(ctx context.Context, agent, runID, firstTurn stri
 		return "", err
 	}
 	return s.ID, nil
+}
+
+// DeleteSession implements dispatcher.AgentRuntime.
+func (r *Runtime) DeleteSession(ctx context.Context, sessionID string) error {
+	if err := deleteSession(ctx, r.conn, sessionID); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	delete(r.agents, sessionID)
+	r.mu.Unlock()
+	return nil
 }
 
 // SendTurn implements dispatcher.AgentRuntime.
@@ -198,20 +209,7 @@ func (r *Runtime) Transcript(ctx context.Context, sessionID string) ([]byte, err
 	if err != nil {
 		return nil, err
 	}
-	var b strings.Builder
-	for i, t := range tasks {
-		fmt.Fprintf(&b, "## Turn %d (task %s, %s)\n\n", i+1, t.ID, t.Status.State)
-		for _, m := range t.History {
-			fmt.Fprintf(&b, "### %s\n\n%s\n\n", strings.ToLower(strings.TrimPrefix(string(m.Role), "ROLE_")), partsText(m.Parts))
-		}
-		for _, a := range t.Artifacts {
-			fmt.Fprintf(&b, "### artifact %s\n\n%s\n\n", a.Name, partsText(a.Parts))
-		}
-		if why := messageText(t.Status.Message); why != "" {
-			fmt.Fprintf(&b, "### status\n\n%s\n\n", why)
-		}
-	}
-	return []byte(b.String()), nil
+	return renderTranscript(tasks), nil
 }
 
 func (r *Runtime) remember(sessionID, tenant string) {

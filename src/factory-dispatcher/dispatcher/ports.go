@@ -106,11 +106,12 @@ type PullRequest struct {
 
 // AgentRuntime starts and talks to Coders (kagent Sessions in production).
 type AgentRuntime interface {
-	// StartSession creates a Session on agent and sends it the first Turn. It
-	// is idempotent per runID: calling it again for a Run that already has a
-	// Session returns that Session and sends nothing, so the Dispatcher can
-	// repeat it after a crash that lost the Session id.
-	StartSession(ctx context.Context, agent, runID, firstTurn string) (sessionID string, err error)
+	// StartSession creates a Session on agent, called name in the runtime's UI,
+	// and sends it the first Turn. It is idempotent per runID: calling it again
+	// for a Run that already has a Session returns that Session and sends
+	// nothing, so the Dispatcher can repeat it after a crash that lost the
+	// Session id.
+	StartSession(ctx context.Context, agent, runID, name, firstTurn string) (sessionID string, err error)
 	// TurnStatus reports how a Session's latest Turn is going.
 	TurnStatus(ctx context.Context, sessionID string) (TurnStatus, error)
 	// SendTurn sends a later Turn into an existing Session.
@@ -119,6 +120,9 @@ type AgentRuntime interface {
 	CancelSession(ctx context.Context, sessionID string) error
 	// Transcript returns the conversation of a Session as text.
 	Transcript(ctx context.Context, sessionID string) ([]byte, error)
+	// DeleteSession removes a Session and what the runtime kept for it. A
+	// Session that is already gone is not an error.
+	DeleteSession(ctx context.Context, sessionID string) error
 }
 
 // TurnState is where a Turn is in its life.
@@ -159,8 +163,11 @@ type Run struct {
 	TicketNumber int
 	Token        string
 	BaseCommit   string
-	SessionID    string
-	State        RunState
+	// Branch is the branch the Run's work goes on, named once for the Ticket
+	// and reused by later Runs of it.
+	Branch    string
+	SessionID string
+	State     RunState
 	// TurnStartedAt is when the Run's current Turn was sent.
 	TurnStartedAt time.Time
 	// CIRounds is how many CI Rounds the Run has started.
@@ -223,8 +230,13 @@ type Store interface {
 	AddSubmission(ctx context.Context, s Submission) error
 	// Submission returns a Run's Submission by id, or ErrUnknownSubmission.
 	Submission(ctx context.Context, runID, id string) (Submission, error)
-	// FinishRun moves a Run to a terminal state.
-	FinishRun(ctx context.Context, runID string, state RunState) error
+	// FinishRun moves a Run to a terminal state, finished at the given time.
+	FinishRun(ctx context.Context, runID string, state RunState, at time.Time) error
+	// RunsToReap returns finished Runs, oldest first, that finished before
+	// the cutoff and whose Session has not been deleted.
+	RunsToReap(ctx context.Context, finishedBefore time.Time) ([]Run, error)
+	// MarkSessionDeleted records that a Run's Session has been deleted.
+	MarkSessionDeleted(ctx context.Context, runID string) error
 }
 
 // Submission is the commits a Coder handed over, once pushed.

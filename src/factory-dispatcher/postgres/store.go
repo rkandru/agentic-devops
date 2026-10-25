@@ -32,6 +32,9 @@ ALTER TABLE runs ADD COLUMN IF NOT EXISTS turn_started_at timestamptz;
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS ci_rounds integer NOT NULL DEFAULT 0;
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS submission_id text NOT NULL DEFAULT '';
 ALTER TABLE runs ADD COLUMN IF NOT EXISTS summary text NOT NULL DEFAULT '';
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS branch text NOT NULL DEFAULT '';
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS finished_at timestamptz;
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS session_deleted_at timestamptz;
 CREATE UNIQUE INDEX IF NOT EXISTS runs_token ON runs (token);
 CREATE TABLE IF NOT EXISTS submissions (
 	id               text PRIMARY KEY,
@@ -60,9 +63,9 @@ func Open(ctx context.Context, pool *pgxpool.Pool) (*Store, error) {
 // CreateRun implements dispatcher.Store.
 func (s *Store) CreateRun(ctx context.Context, r dispatcher.Run) error {
 	_, err := s.pool.Exec(ctx,
-		`INSERT INTO runs (id, repo, ticket_number, token, base_commit, state)
-		 VALUES ($1, $2, $3, $4, $5, $6)`,
-		r.ID, r.Repo, r.TicketNumber, r.Token, r.BaseCommit, string(dispatcher.RunClaimed))
+		`INSERT INTO runs (id, repo, ticket_number, token, base_commit, branch, state)
+		 VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+		r.ID, r.Repo, r.TicketNumber, r.Token, r.BaseCommit, r.Branch, string(dispatcher.RunClaimed))
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
 		return dispatcher.ErrActiveRun
@@ -86,14 +89,14 @@ func (s *Store) SetImplementing(ctx context.Context, runID, sessionID string, tu
 	return nil
 }
 
-const runColumns = `id, repo, ticket_number, token, base_commit, session_id, state, turn_started_at, ci_rounds, submission_id, summary`
+const runColumns = `id, repo, ticket_number, token, base_commit, session_id, state, turn_started_at, ci_rounds, submission_id, summary, branch`
 
 func scanRun(row pgx.Row) (dispatcher.Run, error) {
 	var r dispatcher.Run
 	var state string
 	var startedAt *time.Time
 	if err := row.Scan(&r.ID, &r.Repo, &r.TicketNumber, &r.Token, &r.BaseCommit, &r.SessionID, &state, &startedAt,
-		&r.CIRounds, &r.SubmissionID, &r.Summary); err != nil {
+		&r.CIRounds, &r.SubmissionID, &r.Summary, &r.Branch); err != nil {
 		return dispatcher.Run{}, err
 	}
 	r.State = dispatcher.RunState(state)
@@ -194,15 +197,51 @@ func (s *Store) Submission(ctx context.Context, runID, id string) (dispatcher.Su
 }
 
 // FinishRun implements dispatcher.Store.
-func (s *Store) FinishRun(ctx context.Context, runID string, state dispatcher.RunState) error {
+func (s *Store) FinishRun(ctx context.Context, runID string, state dispatcher.RunState, at time.Time) error {
 	tag, err := s.pool.Exec(ctx,
-		`UPDATE runs SET state = $2 WHERE id = $1 AND state IN ('claimed', 'implementing', 'awaiting-ci')`,
-		runID, string(state))
+		`UPDATE runs SET state = $2, finished_at = $3 WHERE id = $1 AND state IN ('claimed', 'implementing', 'awaiting-ci')`,
+		runID, string(state), at)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() != 1 {
 		return fmt.Errorf("run %s is unknown or already finished", runID)
+	}
+	return nil
+}
+
+// RunsToReap implements dispatcher.Store. A Run finished before finished_at
+// was recorded counts as finished when it was created.
+func (s *Store) RunsToReap(ctx context.Context, finishedBefore time.Time) ([]dispatcher.Run, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT `+runColumns+` FROM runs
+		 WHERE state NOT IN ('claimed', 'implementing', 'awaiting-ci')
+		   AND session_id <> '' AND session_deleted_at IS NULL
+		   AND COALESCE(finished_at, created_at) < $1
+		 ORDER BY COALESCE(finished_at, created_at)`, finishedBefore)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var runs []dispatcher.Run
+	for rows.Next() {
+		r, err := scanRun(rows)
+		if err != nil {
+			return nil, err
+		}
+		runs = append(runs, r)
+	}
+	return runs, rows.Err()
+}
+
+// MarkSessionDeleted implements dispatcher.Store.
+func (s *Store) MarkSessionDeleted(ctx context.Context, runID string) error {
+	tag, err := s.pool.Exec(ctx, `UPDATE runs SET session_deleted_at = now() WHERE id = $1`, runID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return fmt.Errorf("no run %s", runID)
 	}
 	return nil
 }

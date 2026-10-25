@@ -155,11 +155,11 @@ type crashingRuntime struct {
 	at string
 }
 
-func (r crashingRuntime) StartSession(ctx context.Context, agent, runID, turn string) (string, error) {
+func (r crashingRuntime) StartSession(ctx context.Context, agent, runID, name, turn string) (string, error) {
 	if r.at == "start-session" {
 		panic(crashed{r.at})
 	}
-	id, err := r.AgentRuntime.StartSession(ctx, agent, runID, turn)
+	id, err := r.AgentRuntime.StartSession(ctx, agent, runID, name, turn)
 	if r.at == "after-start-session" {
 		panic(crashed{r.at}) // the Session exists, but the Dispatcher never learned its id
 	}
@@ -190,6 +190,10 @@ func sweepUntilCrash(t *testing.T, w *world) {
 	}()
 	_ = w.d.Sweep(context.Background())
 }
+
+// branch7 is the branch the factory names for readyTicket(7): a Ticket with no
+// type label is a chore.
+const branch7 = "chore/kagent-7-add-a-greeting"
 
 func readyTicket(number int) dispatcher.Ticket {
 	return dispatcher.Ticket{
@@ -456,16 +460,16 @@ func TestFirstSubmissionPushesTheBranchAndOpensADraftPullRequest(t *testing.T) {
 	if result.Error != "" {
 		t.Fatalf("submit_changes failed: %s", result.Error)
 	}
-	if got := w.forge.BranchSubjects(t, repo, "agent/7", w.base); len(got) != 1 || got[0] != "Add greet.sh" {
-		t.Errorf("agent/7 holds %q, want exactly the submitted commit", got)
+	if got := w.forge.BranchSubjects(t, repo, branch7, w.base); len(got) != 1 || got[0] != "Add greet.sh" {
+		t.Errorf("chore/kagent-7-add-a-greeting holds %q, want exactly the submitted commit", got)
 	}
 	prs := w.forge.PullRequests(repo)
 	if len(prs) != 1 {
 		t.Fatalf("got %d pull requests, want 1", len(prs))
 	}
 	pr := prs[0]
-	if !pr.Draft || pr.Head != "agent/7" {
-		t.Errorf("pull request = %+v, want a draft from agent/7", pr)
+	if !pr.Draft || pr.Head != branch7 {
+		t.Errorf("pull request = %+v, want a draft from chore/kagent-7-add-a-greeting", pr)
 	}
 	if !strings.Contains(pr.Body, "Closes #7") {
 		t.Errorf("body %q does not close the Ticket", pr.Body)
@@ -499,8 +503,8 @@ func TestSecondSubmissionUpdatesTheSameBranchAndPullRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := w.forge.BranchSubjects(t, repo, "agent/7", w.base); len(got) != 2 || got[0] != "one" || got[1] != "two" {
-		t.Errorf("agent/7 holds %q, want one then two", got)
+	if got := w.forge.BranchSubjects(t, repo, branch7, w.base); len(got) != 2 || got[0] != "one" || got[1] != "two" {
+		t.Errorf("chore/kagent-7-add-a-greeting holds %q, want one then two", got)
 	}
 	if n := len(w.forge.PullRequests(repo)); n != 1 {
 		t.Errorf("got %d pull requests, want the same one updated", n)
@@ -558,8 +562,8 @@ func TestDoneResultPutsTheSummaryInThePullRequestAndStopsTakingCalls(t *testing.
 	if err != nil || !strings.Contains(late.Error, "finished") {
 		t.Errorf("submit after done = %+v, %v; want a rejection", late, err)
 	}
-	if got := w.forge.BranchSubjects(t, repo, "agent/7", w.base); len(got) != 1 {
-		t.Errorf("agent/7 holds %q after the Run ended, want only the first commit", got)
+	if got := w.forge.BranchSubjects(t, repo, branch7, w.base); len(got) != 1 {
+		t.Errorf("chore/kagent-7-add-a-greeting holds %q after the Run ended, want only the first commit", got)
 	}
 }
 
@@ -663,7 +667,7 @@ func TestSucceededRunLeavesItsArtifactsUnderItsPrefix(t *testing.T) {
 	})
 
 	sweepTwice(t, w)
-	w.forge.SetChecks(t, repo, "agent/7", passed("ci-gate"))
+	w.forge.SetChecks(t, repo, branch7, passed("ci-gate"))
 	sweepTwice(t, w)
 
 	prefix := w.runPrefix(t, 7)
@@ -705,7 +709,7 @@ func TestRunDoesNotEndWithoutItsArtifacts(t *testing.T) {
 		return map[string]any{"status": "done", "summary": "ok", "submission_id": id}
 	})
 	sweepTwice(t, w)
-	w.forge.SetChecks(t, repo, "agent/7", passed("ci-gate"))
+	w.forge.SetChecks(t, repo, branch7, passed("ci-gate"))
 	w.artifacts.SetDown(true)
 
 	if err := w.d.Sweep(context.Background()); err == nil {
@@ -797,8 +801,8 @@ func TestBlockedHandsTheTicketToAHumanAndLeavesTheBranchAndPullRequest(t *testin
 	if !strings.Contains(comment, "the lint check needs a tool the image lacks") {
 		t.Errorf("comment %q does not carry the summary", comment)
 	}
-	if got := w.forge.BranchSubjects(t, repo, "agent/7", w.base); len(got) != 1 {
-		t.Errorf("agent/7 holds %q, want the submitted commit left in place", got)
+	if got := w.forge.BranchSubjects(t, repo, branch7, w.base); len(got) != 1 {
+		t.Errorf("chore/kagent-7-add-a-greeting holds %q, want the submitted commit left in place", got)
 	}
 	if prs := w.forge.PullRequests(repo); len(prs) != 1 || !prs[0].Draft {
 		t.Errorf("pull requests = %+v, want the one draft left in place", prs)
@@ -886,7 +890,7 @@ func TestRerunAfterNeedsInfoContinuesFromTheAgentBranchHead(t *testing.T) {
 	})
 	sweepTwice(t, w)
 	w.handedOff(t, 7, dispatcher.LabelNeedsInfo)
-	head := branchHead(t, w, "agent/7")
+	head := branchHead(t, w, branch7)
 
 	// The operator answers and re-labels the Ticket.
 	w.forge.Answer(repo, 7, "rkandru", "French, please.")
@@ -907,6 +911,39 @@ func TestRerunAfterNeedsInfoContinuesFromTheAgentBranchHead(t *testing.T) {
 	}
 	if turns[1].Token() == turns[0].Token() {
 		t.Error("the rerun reused the first Run's token")
+	}
+}
+
+func TestRerunKeepsTheFirstRunsBranchWhenTheTicketIsRetitledAndRelabelled(t *testing.T) {
+	w := newWorld(t)
+	w.forge.AddTicket(readyTicket(7))
+	w.coderDoes(t, func(ctx context.Context, tc *dispatchertest.ToolClient, turn dispatchertest.TurnReceived) {
+		if sub, err := tc.SubmitChanges(ctx, turn.Token(), w.base, w.forge.Bundle(t, repo, w.base, greetCommit("one"))); err != nil || sub.Error != "" {
+			t.Errorf("submit_changes: %v %q", err, sub.Error)
+			return
+		}
+		tc.ReportResult(ctx, map[string]any{
+			"run_token": turn.Token(), "status": "needs_info", "summary": "Partly done.", "questions": []string{"Which language?"},
+		})
+	})
+	sweepTwice(t, w)
+	w.handedOff(t, 7, dispatcher.LabelNeedsInfo)
+	head := branchHead(t, w, branch7)
+
+	w.forge.Retitle(repo, 7, "Fix the greeting crash")
+	w.forge.AddLabel(repo, 7, "bug")
+	if err := w.forge.ReplaceLabel(context.Background(), repo, 7, dispatcher.LabelNeedsInfo, dispatcher.LabelReady); err != nil {
+		t.Fatal(err)
+	}
+	w.coder.Script = nil
+	sweepTwice(t, w)
+
+	turns := w.coder.Turns()
+	if len(turns) != 2 || !strings.Contains(turns[1].Text, "Base commit: "+head) {
+		t.Errorf("the rerun did not continue from %s on the first Run's branch: %d turns", branch7, len(turns))
+	}
+	if _, ok, _ := w.forge.BranchHead(context.Background(), repo, "bugfix/kagent-7-fix-the-greeting-crash"); ok {
+		t.Error("a second branch was named from the new title")
 	}
 }
 
@@ -995,8 +1032,8 @@ func submitFiles(t *testing.T, w *world, files map[string]string) *dispatchertes
 
 func assertNothingPushed(t *testing.T, w *world) {
 	t.Helper()
-	if got := w.forge.BranchSubjects(t, repo, "agent/7", w.base); got != nil {
-		t.Errorf("agent/7 exists with %q, want nothing pushed", got)
+	if got := w.forge.BranchSubjects(t, repo, branch7, w.base); got != nil {
+		t.Errorf("chore/kagent-7-add-a-greeting exists with %q, want nothing pushed", got)
 	}
 	if prs := w.forge.PullRequests(repo); len(prs) != 0 {
 		t.Errorf("got %d pull requests, want none", len(prs))
@@ -1066,8 +1103,8 @@ func TestSubmissionOutsideProtectedPathsIsStillAccepted(t *testing.T) {
 	if result.Error != "" {
 		t.Fatalf("submit_changes failed: %s", result.Error)
 	}
-	if got := w.forge.BranchSubjects(t, repo, "agent/7", w.base); len(got) != 1 {
-		t.Errorf("agent/7 holds %q, want the submitted commit", got)
+	if got := w.forge.BranchSubjects(t, repo, branch7, w.base); len(got) != 1 {
+		t.Errorf("chore/kagent-7-add-a-greeting holds %q, want the submitted commit", got)
 	}
 }
 
@@ -1286,7 +1323,7 @@ func TestFailingChecksSendACIRoundTurnInTheSameSession(t *testing.T) {
 	w.coderSubmitsAndReportsDone(t)
 	sweepTwice(t, w)
 
-	w.forge.SetChecks(t, repo, "agent/7", failed("ci-gate", "line1\nshellcheck: SC2086 in greet.sh"))
+	w.forge.SetChecks(t, repo, branch7, failed("ci-gate", "line1\nshellcheck: SC2086 in greet.sh"))
 	sweepTwice(t, w)
 
 	turns := w.coder.Turns()
@@ -1301,7 +1338,7 @@ func TestFailingChecksSendACIRoundTurnInTheSameSession(t *testing.T) {
 			t.Errorf("CI Round Turn lacks %q:\n%s", want, turns[1].Text)
 		}
 	}
-	if pr, _ := w.forge.PullRequest(repo, "agent/7"); !pr.Draft {
+	if pr, _ := w.forge.PullRequest(repo, branch7); !pr.Draft {
 		t.Error("pull request left draft while a check was failing")
 	}
 }
@@ -1312,19 +1349,19 @@ func TestGreenChecksMarkThePullRequestReadyAndSucceedTheRun(t *testing.T) {
 	w.coderSubmitsAndReportsDone(t)
 	sweepTwice(t, w)
 
-	pr, _ := w.forge.PullRequest(repo, "agent/7")
+	pr, _ := w.forge.PullRequest(repo, branch7)
 	if !pr.Draft {
 		t.Fatal("pull request is not a draft while checks are pending")
 	}
 	sweepTwice(t, w) // checks still pending
-	if pr, _ = w.forge.PullRequest(repo, "agent/7"); !pr.Draft {
+	if pr, _ = w.forge.PullRequest(repo, branch7); !pr.Draft {
 		t.Fatal("pull request left draft while checks were still pending")
 	}
 
-	w.forge.SetChecks(t, repo, "agent/7", passed("ci-gate"))
+	w.forge.SetChecks(t, repo, branch7, passed("ci-gate"))
 	sweepTwice(t, w)
 
-	pr, _ = w.forge.PullRequest(repo, "agent/7")
+	pr, _ = w.forge.PullRequest(repo, branch7)
 	if pr.Draft || !strings.Contains(pr.Body, "Added the greeting.") || !strings.Contains(pr.Body, "Closes #7") {
 		t.Errorf("pull request = %+v, want it ready for review with its summary", pr)
 	}
@@ -1347,7 +1384,7 @@ func TestCIRoundsAreFixedAndGreenAfterwardsSucceeds(t *testing.T) {
 	sweepTwice(t, w)
 
 	for round := 1; round <= 3; round++ {
-		w.forge.SetChecks(t, repo, "agent/7", failed("ci-gate", "boom"))
+		w.forge.SetChecks(t, repo, branch7, failed("ci-gate", "boom"))
 		sweepTwice(t, w)
 		if got := len(w.coder.Turns()); got != 1+round {
 			t.Fatalf("after failure %d the coder has %d turns, want %d", round, got, 1+round)
@@ -1356,10 +1393,10 @@ func TestCIRoundsAreFixedAndGreenAfterwardsSucceeds(t *testing.T) {
 			t.Errorf("Turn %d lacks %q", round, want)
 		}
 	}
-	w.forge.SetChecks(t, repo, "agent/7", passed("ci-gate"))
+	w.forge.SetChecks(t, repo, branch7, passed("ci-gate"))
 	sweepTwice(t, w)
 
-	if pr, _ := w.forge.PullRequest(repo, "agent/7"); pr.Draft {
+	if pr, _ := w.forge.PullRequest(repo, branch7); pr.Draft {
 		t.Error("pull request still draft after CI went green in the last round")
 	}
 }
@@ -1371,10 +1408,10 @@ func TestAFourthCIFailureHandsTheTicketToAHuman(t *testing.T) {
 	sweepTwice(t, w)
 
 	for range 3 {
-		w.forge.SetChecks(t, repo, "agent/7", failed("ci-gate", "boom"))
+		w.forge.SetChecks(t, repo, branch7, failed("ci-gate", "boom"))
 		sweepTwice(t, w)
 	}
-	w.forge.SetChecks(t, repo, "agent/7", failed("ci-gate", "still broken"))
+	w.forge.SetChecks(t, repo, branch7, failed("ci-gate", "still broken"))
 	sweepTwice(t, w)
 
 	comment := w.handedOff(t, 7, dispatcher.LabelHuman)
@@ -1384,7 +1421,7 @@ func TestAFourthCIFailureHandsTheTicketToAHuman(t *testing.T) {
 	if got := len(w.coder.Turns()); got != 4 {
 		t.Errorf("coder received %d turns, want the first and three CI Rounds", got)
 	}
-	if pr, _ := w.forge.PullRequest(repo, "agent/7"); !pr.Draft {
+	if pr, _ := w.forge.PullRequest(repo, branch7); !pr.Draft {
 		t.Error("the pull request must stay a draft after a Hand-off")
 	}
 	w.artifact(t, w.runPrefix(t, 7)+"result.json")
@@ -1397,7 +1434,7 @@ func TestTimeWaitingOnCIDoesNotCountAsActiveTime(t *testing.T) {
 	sweepTwice(t, w)
 
 	w.clock.Advance(3 * time.Hour) // CI is slow
-	w.forge.SetChecks(t, repo, "agent/7", failed("ci-gate", "boom"))
+	w.forge.SetChecks(t, repo, branch7, failed("ci-gate", "boom"))
 	w.coder.Script = nil // the CI Round's Turn is still being worked on
 	w.coder.SetWorking(true)
 	if err := w.d.Sweep(context.Background()); err != nil {
@@ -1423,7 +1460,7 @@ func TestCILogTailsAreTrimmedBeforeReachingTheCoder(t *testing.T) {
 	sweepTwice(t, w)
 
 	log := strings.Repeat("noise line\n", 50000) + "the real error\n"
-	w.forge.SetChecks(t, repo, "agent/7", failed("ci-gate", log))
+	w.forge.SetChecks(t, repo, branch7, failed("ci-gate", log))
 	sweepTwice(t, w)
 
 	turn := w.coder.Turns()[1].Text
@@ -1442,7 +1479,7 @@ func TestOperatorCanStopARunWaitingOnCI(t *testing.T) {
 	sweepTwice(t, w)
 
 	w.forge.RemoveLabel(repo, 7, dispatcher.LabelRunning)
-	w.forge.SetChecks(t, repo, "agent/7", failed("ci-gate", "boom"))
+	w.forge.SetChecks(t, repo, branch7, failed("ci-gate", "boom"))
 	sweepTwice(t, w)
 
 	if len(w.coder.Turns()) != 1 || len(w.coder.Cancelled()) != 1 {
@@ -1457,7 +1494,7 @@ func TestCIRoundTurnThatEndsWithoutAResultHandsTheTicketToAHuman(t *testing.T) {
 	sweepTwice(t, w)
 	w.coder.Script = nil // the Coder goes quiet in the CI Round
 
-	w.forge.SetChecks(t, repo, "agent/7", failed("ci-gate", "boom"))
+	w.forge.SetChecks(t, repo, branch7, failed("ci-gate", "boom"))
 	sweepTwice(t, w)
 
 	w.handedOff(t, 7, dispatcher.LabelHuman)
@@ -1618,14 +1655,14 @@ func TestRunInFlightWhenTheDispatcherRestartsCarriesOnToCompletionWithoutDuplica
 		t.Fatalf("report_result after the restart: %v %q", err, r.Error)
 	}
 	w.restart(t)
-	w.forge.SetChecks(t, repo, "agent/7", passed("ci-gate"))
+	w.forge.SetChecks(t, repo, branch7, passed("ci-gate"))
 	sweepTwice(t, w)
 
 	if prs := w.forge.PullRequests(repo); len(prs) != 1 || prs[0].Draft {
 		t.Errorf("pull requests = %+v, want one, ready for review", prs)
 	}
-	if subjects := w.forge.BranchSubjects(t, repo, "agent/7", w.base); len(subjects) != 1 {
-		t.Errorf("agent/7 commits = %q, want just the Submission's", subjects)
+	if subjects := w.forge.BranchSubjects(t, repo, branch7, w.base); len(subjects) != 1 {
+		t.Errorf("chore/kagent-7-add-a-greeting commits = %q, want just the Submission's", subjects)
 	}
 	if n := len(w.coder.Turns()); n != 1 {
 		t.Errorf("coder received %d turns, want 1", n)
@@ -1642,7 +1679,7 @@ func TestRunWaitingOnCIIsWatchedAgainAfterARestart(t *testing.T) {
 	sweepTwice(t, w)
 
 	w.restart(t)
-	w.forge.SetChecks(t, repo, "agent/7", failed("ci-gate", "boom"))
+	w.forge.SetChecks(t, repo, branch7, failed("ci-gate", "boom"))
 	sweep(t, w)
 
 	if n := len(w.coder.Turns()); n != 2 {
@@ -1655,7 +1692,7 @@ func TestCrashBetweenStartingACIRoundAndSendingItsTurnDoesNotStrandTheRun(t *tes
 	w.forge.AddTicket(readyTicket(7))
 	w.coderSubmitsAndReportsDone(t)
 	sweepTwice(t, w)
-	w.forge.SetChecks(t, repo, "agent/7", failed("ci-gate", "boom"))
+	w.forge.SetChecks(t, repo, branch7, failed("ci-gate", "boom"))
 	w.crashAt("send-turn")
 	w.start(t)
 	sweepUntilCrash(t, w)
@@ -1771,5 +1808,113 @@ func TestClaimCancelledByTheOperatorBeforeItsSessionStartedKeepsAResult(t *testi
 	var result struct{ Status string }
 	if err := json.Unmarshal([]byte(w.artifact(t, w.runPrefix(t, 7)+"result.json")), &result); err != nil || result.Status != "cancelled" {
 		t.Errorf("result.json status = %q (%v), want cancelled", result.Status, err)
+	}
+}
+
+func TestTheSessionIsNamedAfterTheTicketAndTheRun(t *testing.T) {
+	w := newWorld(t)
+	w.forge.AddTicket(readyTicket(7))
+	w.coder.SetWorking(true)
+	if err := w.d.Sweep(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	turns := w.coder.Turns()
+	if len(turns) != 1 || !regexp.MustCompile(`^`+regexp.QuoteMeta(repo)+`#7 run-[0-9a-f]+$`).MatchString(turns[0].Name) {
+		t.Errorf("session name = %q, want %q#7 and the Run id", turns[0].Name, repo)
+	}
+}
+
+func TestThePullRequestNamesTheSession(t *testing.T) {
+	w := newWorld(t)
+	w.forge.AddTicket(readyTicket(7))
+	w.coder.SetWorking(true)
+	if err := w.d.Sweep(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	// The Coder submits once its Session is under way, as a real one does.
+	turn := w.coder.Turns()[0]
+	tc, err := dispatchertest.ConnectTools(context.Background(), w.tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tc.Close()
+	if r, err := tc.SubmitChanges(context.Background(), turn.Token(), w.base, w.forge.Bundle(t, repo, w.base, greetCommit("one"))); err != nil || r.Error != "" {
+		t.Fatalf("submit_changes: %v %q", err, r.Error)
+	}
+	pr, ok := w.forge.PullRequest(repo, branch7)
+	if !ok || !strings.Contains(pr.Body, "Session: "+turn.SessionID) {
+		t.Errorf("pull request body %q does not name the Session %s", pr.Body, turn.SessionID)
+	}
+}
+
+// blockedRun runs a Ticket to a blocked Hand-off, so its Run is finished.
+func blockedRun(t *testing.T, w *world, number int) {
+	t.Helper()
+	w.forge.AddTicket(readyTicket(number))
+	w.coderDoes(t, func(ctx context.Context, tc *dispatchertest.ToolClient, turn dispatchertest.TurnReceived) {
+		tc.ReportResult(ctx, map[string]any{"run_token": turn.Token(), "status": "blocked", "summary": "Cannot."})
+	})
+	sweepTwice(t, w)
+	w.handedOff(t, number, dispatcher.LabelHuman)
+}
+
+func TestAFinishedRunsSessionIsDeletedOnlyAfterTheRetention(t *testing.T) {
+	w := newWorld(t, func(c *dispatcher.Config) { c.SessionRetention = 7 * 24 * time.Hour })
+	blockedRun(t, w, 7)
+
+	w.clock.Advance(6 * 24 * time.Hour)
+	if err := w.d.Sweep(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.coder.Deleted(); len(got) != 0 {
+		t.Fatalf("deleted %v after 6 days, want the Session kept for a week", got)
+	}
+
+	w.clock.Advance(2 * 24 * time.Hour)
+	for range 2 {
+		if err := w.d.Sweep(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := w.coder.Deleted(); len(got) != 1 || got[0] != "session-1" {
+		t.Errorf("deleted = %v, want session-1 once", got)
+	}
+}
+
+func TestASessionThatCannotBeDeletedIsRetriedAndHoldsUpNothing(t *testing.T) {
+	w := newWorld(t, func(c *dispatcher.Config) { c.SessionRetention = time.Hour })
+	blockedRun(t, w, 7)
+	w.clock.Advance(2 * time.Hour)
+
+	w.coder.DeleteError = errors.New("runtime work is unsettled")
+	w.forge.AddTicket(readyTicket(8))
+	w.coder.Script = nil
+	w.coder.SetWorking(true)
+	err := w.d.Sweep(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "unsettled") {
+		t.Errorf("sweep error = %v, want the delete failure reported", err)
+	}
+	if n := len(w.coder.Turns()); n != 2 {
+		t.Errorf("coder received %d turns, want the next Ticket claimed despite the failed delete", n)
+	}
+
+	w.coder.DeleteError = nil
+	if err := w.d.Sweep(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.coder.Deleted(); len(got) != 1 {
+		t.Errorf("deleted = %v, want the Session deleted on the retry", got)
+	}
+}
+
+func TestZeroRetentionKeepsSessionsForEver(t *testing.T) {
+	w := newWorld(t, func(c *dispatcher.Config) { c.SessionRetention = 0 })
+	blockedRun(t, w, 7)
+	w.clock.Advance(365 * 24 * time.Hour)
+	if err := w.d.Sweep(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := w.coder.Deleted(); len(got) != 0 {
+		t.Errorf("deleted %v, want none", got)
 	}
 }

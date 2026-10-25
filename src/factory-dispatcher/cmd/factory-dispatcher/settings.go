@@ -20,6 +20,8 @@ type settings struct {
 	Repos         []dispatcher.RepoConfig
 	SweepInterval time.Duration
 	MaxRuns       int
+	// SessionRetention is how long a finished Run keeps its kagent Session; 0 for ever.
+	SessionRetention time.Duration
 
 	DatabaseURL string
 
@@ -48,6 +50,7 @@ func loadSettings(getenv func(string) string) (settings, error) {
 		Listen:            def("LISTEN_ADDR", ":8080"),
 		SweepInterval:     cfg.SweepInterval,
 		MaxRuns:           cfg.MaxConcurrentRuns,
+		SessionRetention:  cfg.SessionRetention,
 		DatabaseURL:       getenv("DATABASE_URL"),
 		GitHubAppKeyFile:  getenv("GITHUB_APP_KEY_FILE"),
 		GitCacheDir:       def("GIT_CACHE_DIR", "/var/cache/factory"),
@@ -83,6 +86,13 @@ func loadSettings(getenv func(string) string) (settings, error) {
 			errs = append(errs, fmt.Errorf("SWEEP_INTERVAL %q is not a positive duration", v))
 		}
 		s.SweepInterval = d
+	}
+	if v := getenv("SESSION_RETENTION"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < 0 {
+			errs = append(errs, fmt.Errorf("SESSION_RETENTION %q is not a duration of zero or more (0 keeps Sessions for ever)", v))
+		}
+		s.SessionRetention = d
 	}
 	if v := getenv("MAX_CONCURRENT_RUNS"); v != "" {
 		n, err := strconv.Atoi(v)

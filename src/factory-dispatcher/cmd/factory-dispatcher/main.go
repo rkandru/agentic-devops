@@ -88,6 +88,7 @@ func run() error {
 
 	cfg := dispatcher.DefaultConfig()
 	cfg.Repos, cfg.SweepInterval, cfg.MaxConcurrentRuns = s.Repos, s.SweepInterval, s.MaxRuns
+	cfg.SessionRetention = s.SessionRetention
 	d = dispatcher.New(cfg, forge, runtime, artifacts, store, realClock{})
 
 	mux := http.NewServeMux()

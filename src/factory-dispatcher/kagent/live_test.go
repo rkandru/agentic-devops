@@ -34,11 +34,11 @@ func TestLive(t *testing.T) {
 	defer cancel()
 
 	runID := fmt.Sprintf("live-%d", time.Now().UnixNano())
-	id, err := r.StartSession(ctx, agent, runID, "ping")
+	id, err := r.StartSession(ctx, agent, runID, "live test "+runID, "ping")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again, err := r.StartSession(ctx, agent, runID, "ping"); err != nil || again != id {
+	if again, err := r.StartSession(ctx, agent, runID, "live test "+runID, "ping"); err != nil || again != id {
 		t.Fatalf("repeat StartSession = %q, %v", again, err)
 	}
 	wait := func(want dispatcher.TurnState) dispatcher.TurnStatus {

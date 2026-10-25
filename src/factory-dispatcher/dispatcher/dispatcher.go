@@ -77,7 +77,7 @@ func (d *Dispatcher) Serve(ctx context.Context) error {
 func (d *Dispatcher) Sweep(ctx context.Context) error {
 	d.sweeping.Lock()
 	defer d.sweeping.Unlock()
-	errs := []error{d.reconcileRuns(ctx), d.completeHandOffs(ctx)}
+	errs := []error{d.reconcileRuns(ctx), d.completeHandOffs(ctx), d.reapSessions(ctx)}
 	active, err := d.store.ActiveRuns(ctx)
 	if err != nil {
 		return errors.Join(append(errs, err)...)
@@ -160,15 +160,24 @@ func (d *Dispatcher) claim(ctx context.Context, rc RepoConfig, t Ticket) (bool, 
 	if _, err := d.LoadContract(ctx, rc.Name); err != nil {
 		return false, d.refuseToClaim(ctx, t, err)
 	}
-	// A rerun continues from the work an earlier Run left on the agent branch.
-	base, ok, err := d.forge.BranchHead(ctx, rc.Name, fmt.Sprintf("agent/%d", t.Number))
+	// A rerun continues on the branch an earlier Run named, from the work it
+	// left there; the first Run names the branch.
+	branch := branchName(t)
+	prev, err := d.store.LatestRun(ctx, t.Repo, t.Number)
+	switch {
+	case err == nil:
+		branch = agentBranch(prev)
+	case !errors.Is(err, ErrUnknownRun):
+		return false, err
+	}
+	base, ok, err := d.forge.BranchHead(ctx, rc.Name, branch)
 	if err == nil && !ok {
 		base, err = d.forge.DefaultBranchHead(ctx, rc.Name)
 	}
 	if err != nil {
 		return false, err
 	}
-	run := Run{ID: "run-" + randHex(6), Repo: t.Repo, TicketNumber: t.Number, Token: randHex(24), BaseCommit: base}
+	run := Run{ID: "run-" + randHex(6), Repo: t.Repo, TicketNumber: t.Number, Token: randHex(24), BaseCommit: base, Branch: branch}
 	if err := d.store.CreateRun(ctx, run); err != nil {
 		if errors.Is(err, ErrActiveRun) {
 			return false, nil
@@ -177,6 +186,10 @@ func (d *Dispatcher) claim(ctx context.Context, rc RepoConfig, t Ticket) (bool, 
 	}
 	return true, d.startRun(ctx, rc, run)
 }
+
+// sessionName is what the Run's Session is called in the runtime's UI: the
+// Ticket first, so it can be found from the Ticket or the pull request.
+func sessionName(run Run) string { return fmt.Sprintf("%s#%d %s", run.Repo, run.TicketNumber, run.ID) }
 
 func pickupComment(run Run) string { return fmt.Sprintf("Run %s has picked up this Ticket.", run.ID) }
 
@@ -212,7 +225,7 @@ func (d *Dispatcher) startRun(ctx context.Context, rc RepoConfig, run Run) error
 		}
 		return err
 	}
-	sessionID, err := d.runtime.StartSession(ctx, rc.Agent, run.ID, firstTurn(run, t, d.cfg.Limits, contract))
+	sessionID, err := d.runtime.StartSession(ctx, rc.Agent, run.ID, sessionName(run), firstTurn(run, t, d.cfg.Limits, contract))
 	if err != nil {
 		return d.handOffError(ctx, run, fmt.Sprintf("The Session could not be started: %v", err))
 	}

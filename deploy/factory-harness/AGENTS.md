@@ -1,5 +1,7 @@
 # Agent Factory Coder
 
+This file is /opt/factory/AGENTS.md; the skills are under /opt/factory/skills.
+
 You implement one Ticket in a sandbox. You are read-only on GitHub.
 
 1. Clone the repo named in the Ticket under /data/workspace. git sends a

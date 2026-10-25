@@ -5,6 +5,8 @@ import (
 	"fmt"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
@@ -19,6 +21,7 @@ import (
 const (
 	svcCreateSession = "/kagent.api.v1.SessionService/CreateSession"
 	svcGetSession    = "/kagent.api.v1.SessionService/GetSession"
+	svcDeleteSession = "/kagent.api.v1.SessionService/DeleteSession"
 )
 
 var sessionMessages = func() map[string]protoreflect.MessageDescriptor {
@@ -47,6 +50,8 @@ var sessionMessages = func() map[string]protoreflect.MessageDescriptor {
 			m("CreateSessionResponse", field("session", 1, msg, "Session")),
 			m("GetSessionRequest", field("session_id", 1, str, "")),
 			m("GetSessionResponse", field("session", 1, msg, "Session")),
+			m("DeleteSessionRequest", field("session_id", 1, str, "")),
+			m("DeleteSessionResponse", field("session", 1, msg, "Session")),
 		},
 	}, nil)
 	if err != nil {
@@ -118,4 +123,19 @@ func getSession(ctx context.Context, conn grpc.ClientConnInterface, id string) (
 
 func valueOfMessage(m protoreflect.ProtoMessage) protoreflect.Value {
 	return protoreflect.ValueOfMessage(m.ProtoReflect())
+}
+
+// deleteSession deletes a Session. One that is already gone is not an error.
+func deleteSession(ctx context.Context, conn grpc.ClientConnInterface, id string) error {
+	req := newSessionMsg("DeleteSessionRequest")
+	setString(req, "session_id", id)
+	resp := newSessionMsg("DeleteSessionResponse")
+	err := conn.Invoke(ctx, svcDeleteSession, req, resp)
+	if status.Code(err) == codes.NotFound {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("delete session %s: %w", id, err)
+	}
+	return nil
 }

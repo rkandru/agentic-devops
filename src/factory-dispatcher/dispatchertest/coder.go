@@ -13,6 +13,7 @@ import (
 // TurnReceived is one Turn the scripted Coder was sent.
 type TurnReceived struct {
 	Agent     string
+	Name      string // what the Session was called
 	SessionID string
 	Text      string
 }
@@ -35,6 +36,8 @@ type ScriptedCoder struct {
 	StartError error
 	// SendError, if set, makes SendTurn fail.
 	SendError error
+	// DeleteError, if set, makes DeleteSession fail.
+	DeleteError error
 	// Failure, if set, makes every Turn end in this error.
 	Failure string
 
@@ -42,6 +45,7 @@ type ScriptedCoder struct {
 	turns     []TurnReceived
 	working   bool
 	cancelled []string
+	deleted   []string
 	byRun     map[string]string // Session id by Run id
 }
 
@@ -69,7 +73,7 @@ func (c *ScriptedCoder) TurnStatus(context.Context, string) (dispatcher.TurnStat
 // StartSession records the first Turn, runs Script and returns a fresh Session
 // id. Like the real runtime it is idempotent per Run: a second call for a Run
 // that already has a Session returns that Session and sends nothing.
-func (c *ScriptedCoder) StartSession(ctx context.Context, agent, runID, firstTurn string) (string, error) {
+func (c *ScriptedCoder) StartSession(ctx context.Context, agent, runID, name, firstTurn string) (string, error) {
 	if c.StartError != nil {
 		return "", c.StartError
 	}
@@ -83,7 +87,7 @@ func (c *ScriptedCoder) StartSession(ctx context.Context, agent, runID, firstTur
 		c.byRun = map[string]string{}
 	}
 	c.byRun[runID] = id
-	turn := TurnReceived{Agent: agent, SessionID: id, Text: firstTurn}
+	turn := TurnReceived{Agent: agent, SessionID: id, Name: name, Text: firstTurn}
 	c.turns = append(c.turns, turn)
 	script := c.Script
 	c.mu.Unlock()
@@ -148,4 +152,22 @@ func (c *ScriptedCoder) Cancelled() []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return append([]string(nil), c.cancelled...)
+}
+
+// DeleteSession records the Session as deleted, unless DeleteError is set.
+func (c *ScriptedCoder) DeleteSession(_ context.Context, sessionID string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.DeleteError != nil {
+		return c.DeleteError
+	}
+	c.deleted = append(c.deleted, sessionID)
+	return nil
+}
+
+// Deleted returns the Sessions the Dispatcher has deleted, in order.
+func (c *ScriptedCoder) Deleted() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]string(nil), c.deleted...)
 }

@@ -20,7 +20,7 @@ func (d *Dispatcher) Tools() http.Handler {
 	server := mcp.NewServer(&mcp.Implementation{Name: "factory", Version: "0.1.0"}, nil)
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "submit_changes",
-		Description: "Hand your commits to the Dispatcher, which pushes them to the Ticket's agent branch " +
+		Description: "Hand your commits to the Dispatcher, which pushes them to the Ticket's branch " +
 			"and opens or updates the draft pull request. Pass the Run token from your Turn, the base commit " +
 			"you started from, and your commits as a base64-encoded git bundle (git bundle create out HEAD ^<base>).",
 	}, d.submitChanges)
@@ -72,7 +72,7 @@ func (d *Dispatcher) submitChanges(ctx context.Context, _ *mcp.CallToolRequest, 
 	if err := d.artifacts.Put(ctx, fmt.Sprintf("%ssubmissions/%s.bundle", runPrefix(run), submissionID), bundle); err != nil {
 		return nil, submitOutput{}, fmt.Errorf("store the bundle: %w", err)
 	}
-	branch := fmt.Sprintf("agent/%d", run.TicketNumber)
+	branch := agentBranch(run)
 	head, err := d.forge.PushSubmission(ctx, run.Repo, branch, bundle)
 	if err != nil {
 		return nil, submitOutput{}, fmt.Errorf("could not apply the bundle to %s: %w", branch, err)
@@ -137,6 +137,9 @@ func (d *Dispatcher) activeRun(ctx context.Context, token string) (Run, error) {
 func pullRequestBody(run Run, summary string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Closes #%d\n\nRun: %s\n", run.TicketNumber, run.ID)
+	if run.SessionID != "" {
+		fmt.Fprintf(&b, "Session: %s\n", run.SessionID)
+	}
 	if summary != "" {
 		fmt.Fprintf(&b, "\n## Summary\n\n%s\n", summary)
 	}
@@ -189,7 +192,7 @@ func (d *Dispatcher) reportResult(ctx context.Context, _ *mcp.CallToolRequest, i
 		return nil, reportOutput{}, err
 	}
 	if _, err := d.forge.UpsertPullRequest(ctx, PullRequest{
-		Repo: run.Repo, Head: fmt.Sprintf("agent/%d", run.TicketNumber), Title: ticket.Title,
+		Repo: run.Repo, Head: agentBranch(run), Title: ticket.Title,
 		Body: pullRequestBody(run, in.Summary), Draft: true,
 	}); err != nil {
 		return nil, reportOutput{}, err

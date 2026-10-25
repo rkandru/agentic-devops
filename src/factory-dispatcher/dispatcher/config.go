@@ -32,6 +32,11 @@ type Config struct {
 	// MaxConcurrentRuns caps how many Runs are unfinished at once, across all
 	// repos. Less than 1 means 1.
 	MaxConcurrentRuns int
+	// SessionRetention is how long a finished Run's Session is kept, for the
+	// operator to read in the runtime's UI, before the Dispatcher deletes it.
+	// The Run's transcript is in the ArtifactStore either way. Zero keeps
+	// Sessions for ever.
+	SessionRetention time.Duration
 	// ProtectedPaths are the factory-wide Protected Paths, which every repo
 	// gets on top of its Factory Contract's own.
 	ProtectedPaths []string
@@ -42,6 +47,7 @@ func DefaultConfig() Config {
 	return Config{
 		SweepInterval:     60 * time.Second,
 		MaxConcurrentRuns: 1,
+		SessionRetention:  7 * 24 * time.Hour,
 		Limits:            RunLimits{ActiveTime: 60 * time.Minute, CIRounds: 3},
 		// The guards on the factory itself: the Contract, the CI gate that
 		// vets agent work and CODEOWNERS (ADR 0010).

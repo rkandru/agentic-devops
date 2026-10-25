@@ -45,6 +45,10 @@ spec:
           env:
             - name: FACTORY_REPOS
               value: "__FACTORY_REPOS__"
+            # A finished Run keeps its kagent Session (readable in the UI) this
+            # long; its transcript stays in S3. 0 keeps Sessions for ever.
+            - name: SESSION_RETENTION
+              value: "168h"
             - name: GITHUB_APP_ID
               valueFrom:
                 secretKeyRef: {name: factory-github-app, key: app-id}
