@@ -1,12 +1,15 @@
 package dispatcher
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"log"
+	"slices"
+	"sync"
 	"time"
 )
 
@@ -18,6 +21,8 @@ type Dispatcher struct {
 	artifacts ArtifactStore
 	store     Store
 	clock     Clock
+	// sweeping serialises sweeps.
+	sweeping sync.Mutex
 }
 
 // New wires a Dispatcher to its ports.
@@ -47,10 +52,48 @@ func (d *Dispatcher) Serve(ctx context.Context) error {
 }
 
 // Sweep reconciles the tracker: it hands off Runs whose Turn has ended without
-// a Run Result, then claims every Ready Ticket on an opted-in repo. It is safe
-// to repeat.
+// a Run Result, then claims Tickets from the Frontier, oldest first, while
+// there is room under MaxConcurrentRuns. It is safe to repeat, and sweeps
+// never overlap within a process, so the cap holds however they are triggered. It assumes one Dispatcher process.
 func (d *Dispatcher) Sweep(ctx context.Context) error {
-	errs := []error{d.reconcileRuns(ctx)}
+	d.sweeping.Lock()
+	defer d.sweeping.Unlock()
+	errs := []error{d.reconcileRuns(ctx), d.completeHandOffs(ctx)}
+	active, err := d.store.ActiveRuns(ctx)
+	if err != nil {
+		return errors.Join(append(errs, err)...)
+	}
+	room := max(d.cfg.MaxConcurrentRuns, 1) - len(active)
+	if room <= 0 {
+		return errors.Join(errs...) // nothing could be claimed, so skip listing the Frontier
+	}
+	frontier, ferrs := d.frontier(ctx)
+	errs = append(errs, ferrs...)
+	for _, c := range frontier {
+		if room <= 0 {
+			break
+		}
+		claimed, err := d.claim(ctx, c.repo, c.ticket)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("claim %s#%d: %w", c.ticket.Repo, c.ticket.Number, err))
+		}
+		if claimed {
+			room--
+		}
+	}
+	return errors.Join(errs...)
+}
+
+type candidate struct {
+	repo   RepoConfig
+	ticket Ticket
+}
+
+// frontier returns the Ready Tickets on opted-in repos whose Blocking Edges
+// are all closed, oldest first (lowest number, then repo name).
+func (d *Dispatcher) frontier(ctx context.Context) ([]candidate, []error) {
+	var out []candidate
+	var errs []error
 	for _, rc := range d.cfg.Repos {
 		tickets, err := d.forge.ListTickets(ctx, rc.Name, LabelReady)
 		if err != nil {
@@ -61,18 +104,41 @@ func (d *Dispatcher) Sweep(ctx context.Context) error {
 			if t.Closed {
 				continue
 			}
-			if err := d.claim(ctx, rc, t); err != nil {
-				errs = append(errs, fmt.Errorf("claim %s#%d: %w", t.Repo, t.Number, err))
+			blocked, err := d.blocked(ctx, t)
+			if err != nil {
+				errs = append(errs, fmt.Errorf("blockers of %s#%d: %w", t.Repo, t.Number, err))
+				continue
+			}
+			if !blocked {
+				out = append(out, candidate{rc, t})
 			}
 		}
 	}
-	return errors.Join(errs...)
+	slices.SortFunc(out, func(a, b candidate) int {
+		return cmp.Or(cmp.Compare(a.ticket.Number, b.ticket.Number), cmp.Compare(a.ticket.Repo, b.ticket.Repo))
+	})
+	return out, errs
 }
 
-func (d *Dispatcher) claim(ctx context.Context, rc RepoConfig, t Ticket) error {
-	contract, err := d.LoadContract(ctx, rc.Name)
-	if err != nil {
-		return d.refuseToClaim(ctx, t, err)
+// blocked reports whether any of the Ticket's Blocking Edges is still open.
+func (d *Dispatcher) blocked(ctx context.Context, t Ticket) (bool, error) {
+	for _, n := range t.BlockedBy {
+		blocker, err := d.forge.GetTicket(ctx, t.Repo, n)
+		if err != nil {
+			return false, err
+		}
+		if !blocker.Closed {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// claim starts a Run on a Ticket. It reports whether a Run now holds a slot:
+// a Ticket the factory refuses, or that another claim got to first, does not.
+func (d *Dispatcher) claim(ctx context.Context, rc RepoConfig, t Ticket) (bool, error) {
+	if _, err := d.LoadContract(ctx, rc.Name); err != nil {
+		return false, d.refuseToClaim(ctx, t, err)
 	}
 	// A rerun continues from the work an earlier Run left on the agent branch.
 	base, ok, err := d.forge.BranchHead(ctx, rc.Name, fmt.Sprintf("agent/%d", t.Number))
@@ -80,19 +146,48 @@ func (d *Dispatcher) claim(ctx context.Context, rc RepoConfig, t Ticket) error {
 		base, err = d.forge.DefaultBranchHead(ctx, rc.Name)
 	}
 	if err != nil {
-		return err
+		return false, err
 	}
 	run := Run{ID: "run-" + randHex(6), Repo: t.Repo, TicketNumber: t.Number, Token: randHex(24), BaseCommit: base}
 	if err := d.store.CreateRun(ctx, run); err != nil {
 		if errors.Is(err, ErrActiveRun) {
-			return nil
+			return false, nil
 		}
+		return false, err
+	}
+	return true, d.startRun(ctx, rc, run)
+}
+
+func pickupComment(run Run) string { return fmt.Sprintf("Run %s has picked up this Ticket.", run.ID) }
+
+// startRun carries a claimed Run through the steps up to its first Turn:
+// relabel the Ticket, say so on it, start the Session. Each step checks the
+// tracker first, so it finishes a claim that a crash cut short without
+// repeating anything.
+func (d *Dispatcher) startRun(ctx context.Context, rc RepoConfig, run Run) error {
+	t, err := d.forge.GetTicket(ctx, run.Repo, run.TicketNumber)
+	if err != nil {
 		return err
 	}
-	if err := d.forge.ReplaceLabel(ctx, t.Repo, t.Number, LabelReady, LabelRunning); err != nil {
-		return err
+	if t.Closed || !(t.HasLabel(LabelReady) || t.HasLabel(LabelRunning)) {
+		// The operator took the Ticket back before the Run got going.
+		return d.store.FinishRun(ctx, run.ID, RunCancelled)
 	}
-	if err := d.forge.Comment(ctx, t.Repo, t.Number, fmt.Sprintf("Run %s has picked up this Ticket.", run.ID)); err != nil {
+	if t.HasLabel(LabelReady) {
+		if err := d.forge.ReplaceLabel(ctx, t.Repo, t.Number, LabelReady, LabelRunning); err != nil {
+			return err
+		}
+	}
+	if !slices.ContainsFunc(t.Comments, func(c Comment) bool { return c.Body == pickupComment(run) }) {
+		if err := d.forge.Comment(ctx, t.Repo, t.Number, pickupComment(run)); err != nil {
+			return err
+		}
+	}
+	contract, err := d.LoadContract(ctx, rc.Name)
+	if err != nil {
+		if errors.Is(err, ErrNoContract) || errors.Is(err, ErrInvalidContract) {
+			return d.handOffError(ctx, run, fmt.Sprintf("The Factory Contract is not usable: %v", err))
+		}
 		return err
 	}
 	sessionID, err := d.runtime.StartSession(ctx, rc.Agent, firstTurn(run, t, d.cfg.Limits, contract))
@@ -128,7 +223,12 @@ func (d *Dispatcher) reconcileRuns(ctx context.Context) error {
 	var errs []error
 	for _, run := range runs {
 		if run.SessionID == "" {
-			continue // still being claimed
+			// Claimed but never started: the Dispatcher died mid-claim.
+			// Sweeps do not overlap, so nothing else is claiming it.
+			if err := d.resumeClaim(ctx, run); err != nil {
+				errs = append(errs, fmt.Errorf("resume %s: %w", run.ID, err))
+			}
+			continue
 		}
 		if run.State == RunAwaitingCI {
 			// No Turn is running, so there is no active time to limit.
@@ -163,6 +263,16 @@ func (d *Dispatcher) reconcileRuns(ctx context.Context) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// resumeClaim finishes the claim of a Run that has no Session yet.
+func (d *Dispatcher) resumeClaim(ctx context.Context, run Run) error {
+	for _, rc := range d.cfg.Repos {
+		if rc.Name == run.Repo {
+			return d.startRun(ctx, rc, run)
+		}
+	}
+	return d.handOffError(ctx, run, "Its repo is no longer opted in to the factory.")
 }
 
 // operatorStopped reports whether the operator has taken the Ticket back, by

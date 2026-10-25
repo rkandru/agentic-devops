@@ -153,6 +153,17 @@ func (s *Store) ActiveRuns(ctx context.Context) ([]dispatcher.Run, error) {
 	return runs, rows.Err()
 }
 
+// LatestRun implements dispatcher.Store.
+func (s *Store) LatestRun(ctx context.Context, repo string, ticketNumber int) (dispatcher.Run, error) {
+	r, err := scanRun(s.pool.QueryRow(ctx,
+		`SELECT `+runColumns+` FROM runs WHERE repo = $1 AND ticket_number = $2 ORDER BY created_at DESC, id DESC LIMIT 1`,
+		repo, ticketNumber))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return dispatcher.Run{}, dispatcher.ErrUnknownRun
+	}
+	return r, err
+}
+
 // RunByToken implements dispatcher.Store.
 func (s *Store) RunByToken(ctx context.Context, token string) (dispatcher.Run, error) {
 	r, err := scanRun(s.pool.QueryRow(ctx, `SELECT `+runColumns+` FROM runs WHERE token = $1`, token))

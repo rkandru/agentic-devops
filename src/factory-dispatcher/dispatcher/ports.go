@@ -25,6 +25,9 @@ type Ticket struct {
 	// Closed is set on a Ticket the operator has closed.
 	Closed   bool
 	Comments []Comment
+	// BlockedBy are the numbers of the Tickets in the same repo that must be
+	// closed before this one may start (its Blocking Edges).
+	BlockedBy []int
 }
 
 // HasLabel reports whether the Ticket carries the label.
@@ -207,6 +210,8 @@ type Store interface {
 	StartCIRound(ctx context.Context, runID string, turnStartedAt time.Time) error
 	// ActiveRuns returns every Run that has not finished.
 	ActiveRuns(ctx context.Context) ([]Run, error)
+	// LatestRun returns the newest Run of a Ticket, or ErrUnknownRun if it has none.
+	LatestRun(ctx context.Context, repo string, ticketNumber int) (Run, error)
 	// RunByToken returns the Run a token belongs to, or ErrUnknownRun.
 	RunByToken(ctx context.Context, token string) (Run, error)
 	// AddSubmission records a Submission of a Run.

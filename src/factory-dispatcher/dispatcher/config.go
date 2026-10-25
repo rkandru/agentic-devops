@@ -29,6 +29,9 @@ type Config struct {
 	Repos         []RepoConfig
 	SweepInterval time.Duration
 	Limits        RunLimits
+	// MaxConcurrentRuns caps how many Runs are unfinished at once, across all
+	// repos. Less than 1 means 1.
+	MaxConcurrentRuns int
 	// ProtectedPaths are the factory-wide Protected Paths, which every repo
 	// gets on top of its Factory Contract's own.
 	ProtectedPaths []string
@@ -37,8 +40,9 @@ type Config struct {
 // DefaultConfig returns the phase 1 homelab defaults.
 func DefaultConfig() Config {
 	return Config{
-		SweepInterval: 60 * time.Second,
-		Limits:        RunLimits{ActiveTime: 60 * time.Minute, CIRounds: 3},
+		SweepInterval:     60 * time.Second,
+		MaxConcurrentRuns: 1,
+		Limits:            RunLimits{ActiveTime: 60 * time.Minute, CIRounds: 3},
 		// The guards on the factory itself: the Contract, the CI gate that
 		// vets agent work and CODEOWNERS (ADR 0010).
 		ProtectedPaths: []string{ContractPath, ".github/workflows/", ".github/CODEOWNERS"},

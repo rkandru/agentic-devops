@@ -9,6 +9,7 @@ import (
 	"os"
 	"regexp"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -40,8 +41,15 @@ type world struct {
 	clock     *dispatchertest.FakeClock
 	artifacts *dispatchertest.FailingStore
 	d         *dispatcher.Dispatcher
+	cfg       dispatcher.Config
+	store     dispatcher.Store
 	base      string
 	tools     string // URL of the factory tools
+
+	// wrapForge and wrapRuntime put a wrapper around the ports of the next
+	// start, to make the Dispatcher die at a chosen call.
+	wrapForge   func(dispatcher.Forge) dispatcher.Forge
+	wrapRuntime func(dispatcher.AgentRuntime) dispatcher.AgentRuntime
 }
 
 // contractYAML is the Factory Contract every world's repo carries unless a test says otherwise.
@@ -86,11 +94,97 @@ func newWorldWithoutContract(t *testing.T, mutate ...func(*dispatcher.Config)) *
 	for _, f := range mutate {
 		f(&cfg)
 	}
-	w.d = dispatcher.New(cfg, w.forge, w.coder, w.artifacts, store, w.clock)
+	w.cfg, w.store = cfg, store
+	w.start(t)
+	return w
+}
+
+// start wires a fresh Dispatcher to the world's ports and database.
+func (w *world) start(t *testing.T) {
+	t.Helper()
+	var forge dispatcher.Forge = w.forge
+	if w.wrapForge != nil {
+		forge = w.wrapForge(forge)
+	}
+	var runtime dispatcher.AgentRuntime = w.coder
+	if w.wrapRuntime != nil {
+		runtime = w.wrapRuntime(runtime)
+	}
+	w.d = dispatcher.New(w.cfg, forge, runtime, w.artifacts, w.store, w.clock)
 	srv := httptest.NewServer(w.d.Tools())
 	t.Cleanup(srv.Close)
 	w.tools = srv.URL
-	return w
+}
+
+// restart simulates the Dispatcher process dying and a new one starting on the
+// same database, tracker and runtime.
+func (w *world) restart(t *testing.T) {
+	t.Helper()
+	w.wrapForge, w.wrapRuntime = nil, nil
+	w.start(t)
+}
+
+// crashed is the panic value of a simulated process death.
+type crashed struct{ at string }
+
+// crashingForge dies when the Dispatcher first makes the call named in at.
+type crashingForge struct {
+	dispatcher.Forge
+	at string
+}
+
+func (f crashingForge) ReplaceLabel(ctx context.Context, repo string, n int, remove, add string) error {
+	if f.at == "relabel" {
+		panic(crashed{f.at})
+	}
+	return f.Forge.ReplaceLabel(ctx, repo, n, remove, add)
+}
+
+func (f crashingForge) Comment(ctx context.Context, repo string, n int, body string) error {
+	if f.at == "comment" {
+		panic(crashed{f.at})
+	}
+	if f.at == "comment-error" {
+		return errors.New("forge unavailable") // as good as a crash: the Hand-off is left half done
+	}
+	return f.Forge.Comment(ctx, repo, n, body)
+}
+
+type crashingRuntime struct {
+	dispatcher.AgentRuntime
+	at string
+}
+
+func (r crashingRuntime) StartSession(ctx context.Context, agent, turn string) (string, error) {
+	if r.at == "start-session" {
+		panic(crashed{r.at})
+	}
+	return r.AgentRuntime.StartSession(ctx, agent, turn)
+}
+
+func (r crashingRuntime) SendTurn(ctx context.Context, session, turn string) error {
+	if r.at == "send-turn" {
+		panic(crashed{r.at})
+	}
+	return r.AgentRuntime.SendTurn(ctx, session, turn)
+}
+
+// crashAt makes the Dispatcher's next start die at the named call.
+func (w *world) crashAt(at string) {
+	w.wrapForge = func(f dispatcher.Forge) dispatcher.Forge { return crashingForge{f, at} }
+	w.wrapRuntime = func(r dispatcher.AgentRuntime) dispatcher.AgentRuntime { return crashingRuntime{r, at} }
+}
+
+// sweepUntilCrash sweeps and expects the Dispatcher to die in the middle of it.
+func sweepUntilCrash(t *testing.T, w *world) {
+	t.Helper()
+	defer func() {
+		r := recover()
+		if _, ok := r.(crashed); !ok {
+			t.Fatalf("sweep returned or panicked with %v, want a simulated crash", r)
+		}
+	}()
+	_ = w.d.Sweep(context.Background())
 }
 
 func readyTicket(number int) dispatcher.Ticket {
@@ -1342,4 +1436,258 @@ func TestCIRoundTurnThatEndsWithoutAResultHandsTheTicketToAHuman(t *testing.T) {
 	sweepTwice(t, w)
 
 	w.handedOff(t, 7, dispatcher.LabelHuman)
+}
+
+func sweep(t *testing.T, w *world) {
+	t.Helper()
+	if err := w.d.Sweep(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReadyTicketWithAnOpenBlockerWaitsAndStartsOnTheFirstSweepAfterItCloses(t *testing.T) {
+	w := newWorld(t)
+	w.forge.AddTicket(dispatcher.Ticket{Repo: repo, Number: 3, Title: "Blocker", Labels: []string{"in-progress"}})
+	blocked := readyTicket(7)
+	blocked.BlockedBy = []int{3}
+	w.forge.AddTicket(blocked)
+
+	sweep(t, w)
+	sweep(t, w)
+	if n := len(w.coder.Turns()); n != 0 {
+		t.Fatalf("coder received %d turns while the blocker was open, want 0", n)
+	}
+	if got := w.forge.Ticket(repo, 7); !got.HasLabel(dispatcher.LabelReady) {
+		t.Fatalf("labels = %v, want the blocked Ticket left ready-for-agent", got.Labels)
+	}
+
+	w.forge.Close(repo, 3)
+	sweep(t, w)
+
+	if n := len(w.coder.Turns()); n != 1 {
+		t.Fatalf("coder received %d turns after the blocker closed, want 1", n)
+	}
+	if got := w.forge.Ticket(repo, 7); !got.HasLabel(dispatcher.LabelRunning) {
+		t.Fatalf("labels = %v, want agent-running", got.Labels)
+	}
+}
+
+func TestWithTheCapAtOneOnlyTheOlderFrontierTicketRunsUntilItsRunEnds(t *testing.T) {
+	w := newWorld(t)
+	w.coder.SetWorking(true)
+	w.forge.AddTicket(readyTicket(8))
+	w.forge.AddTicket(readyTicket(7))
+
+	sweep(t, w)
+	sweep(t, w)
+
+	if got := w.forge.Ticket(repo, 7); !got.HasLabel(dispatcher.LabelRunning) {
+		t.Fatalf("#7 labels = %v, want the older Ticket claimed", got.Labels)
+	}
+	if got := w.forge.Ticket(repo, 8); !got.HasLabel(dispatcher.LabelReady) {
+		t.Fatalf("#8 labels = %v, want the newer Ticket left ready-for-agent", got.Labels)
+	}
+
+	w.coder.SetWorking(false) // #7's Turn ends without a result, so its Run ends
+	sweep(t, w)
+
+	w.handedOff(t, 7, dispatcher.LabelHuman)
+	if got := w.forge.Ticket(repo, 8); !got.HasLabel(dispatcher.LabelRunning) {
+		t.Fatalf("#8 labels = %v, want it claimed once #7's Run ended", got.Labels)
+	}
+}
+
+func TestTheCapIsConfigurable(t *testing.T) {
+	w := newWorld(t, func(c *dispatcher.Config) { c.MaxConcurrentRuns = 2 })
+	w.coder.SetWorking(true)
+	for _, n := range []int{9, 8, 7} {
+		w.forge.AddTicket(readyTicket(n))
+	}
+
+	sweep(t, w)
+
+	for n, want := range map[int]string{7: dispatcher.LabelRunning, 8: dispatcher.LabelRunning, 9: dispatcher.LabelReady} {
+		if got := w.forge.Ticket(repo, n); !got.HasLabel(want) {
+			t.Errorf("#%d labels = %v, want %s", n, got.Labels, want)
+		}
+	}
+}
+
+func TestConcurrentSweepsNeverCreateTwoRunsForOneTicketOrExceedTheCap(t *testing.T) {
+	w := newWorld(t)
+	w.coder.SetWorking(true)
+	w.forge.AddTicket(readyTicket(7))
+	w.forge.AddTicket(readyTicket(8))
+
+	var wg sync.WaitGroup
+	for range 6 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := w.d.Sweep(context.Background()); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+
+	if n := len(w.coder.Turns()); n != 1 {
+		t.Errorf("coder received %d turns, want 1 (one Run under a cap of 1)", n)
+	}
+	if n := len(w.forge.Posted(repo, 7)); n != 1 {
+		t.Errorf("%d pickup comments on #7, want 1", n)
+	}
+}
+
+func TestRunClaimedBeforeItsFirstTurnWasSentIsResumedAfterARestartWithoutDuplicates(t *testing.T) {
+	for _, at := range []string{"relabel", "comment", "start-session"} {
+		t.Run(at, func(t *testing.T) {
+			w := newWorld(t)
+			w.coder.SetWorking(true)
+			w.forge.AddTicket(readyTicket(7))
+			w.crashAt(at)
+			w.start(t)
+			sweepUntilCrash(t, w)
+
+			w.restart(t)
+			sweep(t, w)
+			sweep(t, w)
+
+			got := w.forge.Ticket(repo, 7)
+			if !got.HasLabel(dispatcher.LabelRunning) || got.HasLabel(dispatcher.LabelReady) || len(got.Labels) != 1 {
+				t.Errorf("labels = %v, want agent-running alone", got.Labels)
+			}
+			if n := len(w.forge.Posted(repo, 7)); n != 1 {
+				t.Errorf("%d pickup comments, want 1", n)
+			}
+			if n := len(w.coder.Turns()); n != 1 {
+				t.Errorf("coder received %d turns, want 1", n)
+			}
+		})
+	}
+}
+
+func TestRunInFlightWhenTheDispatcherRestartsCarriesOnToCompletionWithoutDuplicates(t *testing.T) {
+	w := newWorld(t)
+	w.coder.SetWorking(true)
+	w.forge.AddTicket(readyTicket(7))
+	sweep(t, w)
+	token := w.coder.Turns()[0].Token()
+
+	w.restart(t)
+	sweep(t, w)
+
+	ctx := context.Background()
+	tc, err := dispatchertest.ConnectTools(ctx, w.tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tc.Close()
+	sub, err := tc.SubmitChanges(ctx, token, w.base, w.forge.Bundle(t, repo, w.base, greetCommit("one")))
+	if err != nil || sub.Error != "" {
+		t.Fatalf("submit_changes after the restart: %v %q", err, sub.Error)
+	}
+	if r, err := tc.ReportResult(ctx, map[string]any{
+		"run_token": token, "status": "done", "summary": "Added the greeting.", "submission_id": sub.Fields["submission_id"],
+	}); err != nil || r.Error != "" {
+		t.Fatalf("report_result after the restart: %v %q", err, r.Error)
+	}
+	w.restart(t)
+	w.forge.SetChecks(t, repo, "agent/7", passed("ci-gate"))
+	sweepTwice(t, w)
+
+	if prs := w.forge.PullRequests(repo); len(prs) != 1 || prs[0].Draft {
+		t.Errorf("pull requests = %+v, want one, ready for review", prs)
+	}
+	if subjects := w.forge.BranchSubjects(t, repo, "agent/7", w.base); len(subjects) != 1 {
+		t.Errorf("agent/7 commits = %q, want just the Submission's", subjects)
+	}
+	if n := len(w.coder.Turns()); n != 1 {
+		t.Errorf("coder received %d turns, want 1", n)
+	}
+	if n := len(w.forge.Posted(repo, 7)); n != 1 {
+		t.Errorf("%d comments, want just the pickup", n)
+	}
+}
+
+func TestRunWaitingOnCIIsWatchedAgainAfterARestart(t *testing.T) {
+	w := newWorld(t)
+	w.forge.AddTicket(readyTicket(7))
+	w.coderSubmitsAndReportsDone(t)
+	sweepTwice(t, w)
+
+	w.restart(t)
+	w.forge.SetChecks(t, repo, "agent/7", failed("ci-gate", "boom"))
+	sweep(t, w)
+
+	if n := len(w.coder.Turns()); n != 2 {
+		t.Fatalf("coder received %d turns, want the CI Round sent after the restart", n)
+	}
+}
+
+func TestCrashBetweenStartingACIRoundAndSendingItsTurnDoesNotStrandTheRun(t *testing.T) {
+	w := newWorld(t)
+	w.forge.AddTicket(readyTicket(7))
+	w.coderSubmitsAndReportsDone(t)
+	sweepTwice(t, w)
+	w.forge.SetChecks(t, repo, "agent/7", failed("ci-gate", "boom"))
+	w.crashAt("send-turn")
+	w.start(t)
+	sweepUntilCrash(t, w)
+
+	w.restart(t)
+	sweepTwice(t, w)
+
+	w.handedOff(t, 7, dispatcher.LabelHuman)
+}
+
+func TestCrashDuringAHandOffIsFinishedAfterARestartExactlyOnce(t *testing.T) {
+	for _, at := range []string{"relabel", "comment"} {
+		t.Run(at, func(t *testing.T) {
+			w := newWorld(t)
+			w.coder.SetWorking(true)
+			w.forge.AddTicket(readyTicket(7))
+			sweep(t, w)
+			w.coder.SetWorking(false) // the Turn ends without a Run Result: a Hand-off is due
+			w.crashAt(at)
+			w.start(t)
+			sweepUntilCrash(t, w)
+
+			w.restart(t)
+			sweepTwice(t, w)
+
+			w.handedOff(t, 7, dispatcher.LabelHuman)
+		})
+	}
+}
+
+func TestCrashDuringANeedsInfoHandOffStillPostsTheQuestions(t *testing.T) {
+	w := newWorld(t)
+	w.forge.AddTicket(readyTicket(7))
+	w.coderDoes(t, func(ctx context.Context, tc *dispatchertest.ToolClient, turn dispatchertest.TurnReceived) {})
+	sweep(t, w)
+	token := w.coder.Turns()[0].Token()
+
+	w.crashAt("comment-error")
+	w.start(t)
+	ctx := context.Background()
+	tc, err := dispatchertest.ConnectTools(ctx, w.tools)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tc.Close()
+	_, _ = tc.ReportResult(ctx, map[string]any{
+		"run_token": token, "status": "needs_info", "summary": "Unclear.", "questions": []string{"Which shell?"},
+	})
+
+	w.restart(t)
+	sweepTwice(t, w)
+
+	if got := w.forge.Ticket(repo, 7); !got.HasLabel(dispatcher.LabelNeedsInfo) || got.HasLabel(dispatcher.LabelRunning) {
+		t.Errorf("labels = %v, want needs-info alone", got.Labels)
+	}
+	comments := w.forge.Posted(repo, 7)
+	if len(comments) != 2 || !strings.Contains(comments[1], "Which shell?") {
+		t.Errorf("comments = %q, want the pickup and one Hand-off comment with the questions", comments)
+	}
 }
