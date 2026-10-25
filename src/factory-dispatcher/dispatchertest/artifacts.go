@@ -11,6 +11,7 @@ import (
 type MemStore struct {
 	mu   sync.Mutex
 	data map[string][]byte
+	gets []string
 }
 
 // NewMemStore returns an empty store.
@@ -28,11 +29,19 @@ func (m *MemStore) Put(_ context.Context, key string, data []byte) error {
 func (m *MemStore) Get(_ context.Context, key string) ([]byte, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.gets = append(m.gets, key)
 	d, ok := m.data[key]
 	if !ok {
 		return nil, fmt.Errorf("no artifact %q", key)
 	}
 	return append([]byte(nil), d...), nil
+}
+
+// Gets returns the key of every Get so far, in order.
+func (m *MemStore) Gets() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string(nil), m.gets...)
 }
 
 // Keys returns every stored key, sorted.

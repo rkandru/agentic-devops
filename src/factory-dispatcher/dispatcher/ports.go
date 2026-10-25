@@ -23,8 +23,10 @@ type Ticket struct {
 	Body   string
 	Labels []string
 	// Closed is set on a Ticket the operator has closed.
-	Closed   bool
-	Comments []Comment
+	Closed bool
+	// CreatedAt is when the Ticket was opened; the Frontier is ordered by it.
+	CreatedAt time.Time
+	Comments  []Comment
 	// BlockedBy are the numbers of the Tickets in the same repo that must be
 	// closed before this one may start (its Blocking Edges).
 	BlockedBy []int
@@ -104,8 +106,11 @@ type PullRequest struct {
 
 // AgentRuntime starts and talks to Coders (kagent Sessions in production).
 type AgentRuntime interface {
-	// StartSession creates a Session on agent and sends it the first Turn.
-	StartSession(ctx context.Context, agent, firstTurn string) (sessionID string, err error)
+	// StartSession creates a Session on agent and sends it the first Turn. It
+	// is idempotent per runID: calling it again for a Run that already has a
+	// Session returns that Session and sends nothing, so the Dispatcher can
+	// repeat it after a crash that lost the Session id.
+	StartSession(ctx context.Context, agent, runID, firstTurn string) (sessionID string, err error)
 	// TurnStatus reports how a Session's latest Turn is going.
 	TurnStatus(ctx context.Context, sessionID string) (TurnStatus, error)
 	// SendTurn sends a later Turn into an existing Session.

@@ -155,11 +155,15 @@ type crashingRuntime struct {
 	at string
 }
 
-func (r crashingRuntime) StartSession(ctx context.Context, agent, turn string) (string, error) {
+func (r crashingRuntime) StartSession(ctx context.Context, agent, runID, turn string) (string, error) {
 	if r.at == "start-session" {
 		panic(crashed{r.at})
 	}
-	return r.AgentRuntime.StartSession(ctx, agent, turn)
+	id, err := r.AgentRuntime.StartSession(ctx, agent, runID, turn)
+	if r.at == "after-start-session" {
+		panic(crashed{r.at}) // the Session exists, but the Dispatcher never learned its id
+	}
+	return id, err
 }
 
 func (r crashingRuntime) SendTurn(ctx context.Context, session, turn string) error {
@@ -361,8 +365,10 @@ func TestRelabellingARunningTicketReadyCancelsItsRunAndStartsAFreshOne(t *testin
 	}
 }
 
-func TestServeSweepsOnTheConfiguredInterval(t *testing.T) {
-	w := newWorld(t, func(c *dispatcher.Config) { c.SweepInterval = 10 * time.Second })
+func TestServeSweepsAtStartAndThenOnTheConfiguredInterval(t *testing.T) {
+	w := newWorld(t, func(c *dispatcher.Config) { c.SweepInterval = 10 * time.Second; c.MaxConcurrentRuns = 2 })
+	w.coder.SetWorking(true)
+	w.forge.AddTicket(readyTicket(7))
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- w.d.Serve(ctx) }()
@@ -372,17 +378,18 @@ func TestServeSweepsOnTheConfiguredInterval(t *testing.T) {
 			t.Errorf("Serve returned %v", err)
 		}
 	})
-	w.forge.AddTicket(readyTicket(7))
+	waitFor(t, func() bool { return len(w.coder.Turns()) == 1 }, "the ticket to be claimed by the sweep at start")
 	waitFor(t, func() bool { return w.clock.Tickers() == 1 }, "Serve to start its ticker")
 
+	w.forge.AddTicket(readyTicket(8))
 	w.clock.Advance(9 * time.Second)
 	time.Sleep(200 * time.Millisecond) // give a wrongly early sweep time to happen
-	if n := len(w.coder.Turns()); n != 0 {
-		t.Fatalf("coder received %d turns before the sweep interval elapsed, want none", n)
+	if n := len(w.coder.Turns()); n != 1 {
+		t.Fatalf("coder received %d turns before the sweep interval elapsed, want 1", n)
 	}
 
 	w.clock.Advance(1 * time.Second)
-	waitFor(t, func() bool { return len(w.coder.Turns()) == 1 }, "the ticket to be claimed after the interval")
+	waitFor(t, func() bool { return len(w.coder.Turns()) == 2 }, "the second ticket to be claimed after the interval")
 }
 
 func waitFor(t *testing.T, cond func() bool, what string) {
@@ -1540,7 +1547,7 @@ func TestConcurrentSweepsNeverCreateTwoRunsForOneTicketOrExceedTheCap(t *testing
 }
 
 func TestRunClaimedBeforeItsFirstTurnWasSentIsResumedAfterARestartWithoutDuplicates(t *testing.T) {
-	for _, at := range []string{"relabel", "comment", "start-session"} {
+	for _, at := range []string{"relabel", "comment", "start-session", "after-start-session"} {
 		t.Run(at, func(t *testing.T) {
 			w := newWorld(t)
 			w.coder.SetWorking(true)
@@ -1689,5 +1696,62 @@ func TestCrashDuringANeedsInfoHandOffStillPostsTheQuestions(t *testing.T) {
 	comments := w.forge.Posted(repo, 7)
 	if len(comments) != 2 || !strings.Contains(comments[1], "Which shell?") {
 		t.Errorf("comments = %q, want the pickup and one Hand-off comment with the questions", comments)
+	}
+}
+
+func TestOlderTicketsGoFirstByCreationTimeNotByNumber(t *testing.T) {
+	w := newWorld(t)
+	w.coder.SetWorking(true)
+	old, recent := readyTicket(9), readyTicket(7)
+	old.CreatedAt = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	recent.CreatedAt = time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	w.forge.AddTicket(recent)
+	w.forge.AddTicket(old)
+
+	sweep(t, w)
+
+	if got := w.forge.Ticket(repo, 9); !got.HasLabel(dispatcher.LabelRunning) {
+		t.Errorf("#9 labels = %v, want the older Ticket claimed", got.Labels)
+	}
+	if got := w.forge.Ticket(repo, 7); !got.HasLabel(dispatcher.LabelReady) {
+		t.Errorf("#7 labels = %v, want the newer Ticket left ready-for-agent", got.Labels)
+	}
+}
+
+func TestFinishedHandOffsAreNotReadAgainOnLaterSweeps(t *testing.T) {
+	w := newWorld(t)
+	w.coder.SetWorking(true)
+	w.forge.AddTicket(readyTicket(7))
+	sweep(t, w)
+	w.coder.SetWorking(false)
+	sweep(t, w) // hands off
+	w.handedOff(t, 7, dispatcher.LabelHuman)
+
+	before := len(w.artifacts.Gets())
+	sweepTwice(t, w)
+
+	if n := len(w.artifacts.Gets()) - before; n != 0 {
+		t.Errorf("%d artifact reads on later sweeps, want none for a finished Hand-off", n)
+	}
+	w.handedOff(t, 7, dispatcher.LabelHuman)
+}
+
+func TestClaimCancelledByTheOperatorBeforeItsSessionStartedKeepsAResult(t *testing.T) {
+	w := newWorld(t)
+	w.forge.AddTicket(readyTicket(7))
+	w.crashAt("start-session")
+	w.start(t)
+	sweepUntilCrash(t, w)
+	w.forge.RemoveLabel(repo, 7, dispatcher.LabelRunning)
+
+	w.restart(t)
+	sweep(t, w)
+
+	if n := len(w.coder.Turns()); n != 0 {
+		t.Errorf("coder received %d turns for a Ticket the operator took back, want 0", n)
+	}
+	var result struct{ Status string }
+	if err := json.Unmarshal([]byte(w.artifact(t, w.runPrefix(t, 7)+"result.json")), &result); err != nil || result.Status != "cancelled" {
+		t.Errorf("result.json status = %q (%v), want cancelled", result.Status, err)
 	}
 }

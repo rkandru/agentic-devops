@@ -30,8 +30,8 @@ func New(cfg Config, forge Forge, runtime AgentRuntime, artifacts ArtifactStore,
 	return &Dispatcher{cfg: cfg, forge: forge, runtime: runtime, artifacts: artifacts, store: store, clock: clock}
 }
 
-// Serve sweeps every SweepInterval until ctx is cancelled. The first sweep comes
-// one interval after the start, and a failed sweep is retried at the next tick
+// Serve sweeps at the start, which also recovers Runs a restart interrupted, and
+// then every SweepInterval until ctx is cancelled. A failed sweep is retried at the next tick
 // rather than stopping the loop. It returns ctx's error.
 func (d *Dispatcher) Serve(ctx context.Context) error {
 	if d.cfg.SweepInterval <= 0 {
@@ -39,6 +39,9 @@ func (d *Dispatcher) Serve(ctx context.Context) error {
 	}
 	ticks, stop := d.clock.NewTicker(d.cfg.SweepInterval)
 	defer stop()
+	if err := d.Sweep(ctx); err != nil {
+		log.Printf("sweep: %v", err)
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -90,7 +93,7 @@ type candidate struct {
 }
 
 // frontier returns the Ready Tickets on opted-in repos whose Blocking Edges
-// are all closed, oldest first (lowest number, then repo name).
+// are all closed, oldest first (by creation time, then number, then repo name).
 func (d *Dispatcher) frontier(ctx context.Context) ([]candidate, []error) {
 	var out []candidate
 	var errs []error
@@ -115,7 +118,8 @@ func (d *Dispatcher) frontier(ctx context.Context) ([]candidate, []error) {
 		}
 	}
 	slices.SortFunc(out, func(a, b candidate) int {
-		return cmp.Or(cmp.Compare(a.ticket.Number, b.ticket.Number), cmp.Compare(a.ticket.Repo, b.ticket.Repo))
+		return cmp.Or(a.ticket.CreatedAt.Compare(b.ticket.CreatedAt),
+			cmp.Compare(a.ticket.Number, b.ticket.Number), cmp.Compare(a.ticket.Repo, b.ticket.Repo))
 	})
 	return out, errs
 }
@@ -171,7 +175,9 @@ func (d *Dispatcher) startRun(ctx context.Context, rc RepoConfig, run Run) error
 	}
 	if t.Closed || !(t.HasLabel(LabelReady) || t.HasLabel(LabelRunning)) {
 		// The operator took the Ticket back before the Run got going.
-		return d.store.FinishRun(ctx, run.ID, RunCancelled)
+		return d.record(ctx, run, RunCancelled, runResult{Status: "cancelled",
+			Summary: "The operator removed agent-running or closed the Ticket before the Run's Session started."},
+			[]byte("no Session was started\n"))
 	}
 	if t.HasLabel(LabelReady) {
 		if err := d.forge.ReplaceLabel(ctx, t.Repo, t.Number, LabelReady, LabelRunning); err != nil {
@@ -190,7 +196,7 @@ func (d *Dispatcher) startRun(ctx context.Context, rc RepoConfig, run Run) error
 		}
 		return err
 	}
-	sessionID, err := d.runtime.StartSession(ctx, rc.Agent, firstTurn(run, t, d.cfg.Limits, contract))
+	sessionID, err := d.runtime.StartSession(ctx, rc.Agent, run.ID, firstTurn(run, t, d.cfg.Limits, contract))
 	if err != nil {
 		return d.handOffError(ctx, run, fmt.Sprintf("The Session could not be started: %v", err))
 	}

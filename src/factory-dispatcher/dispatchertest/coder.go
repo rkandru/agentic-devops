@@ -42,6 +42,7 @@ type ScriptedCoder struct {
 	turns     []TurnReceived
 	working   bool
 	cancelled []string
+	byRun     map[string]string // Session id by Run id
 }
 
 // SetWorking makes Turns report as still working (or as over again).
@@ -65,13 +66,23 @@ func (c *ScriptedCoder) TurnStatus(context.Context, string) (dispatcher.TurnStat
 	return dispatcher.TurnStatus{State: dispatcher.TurnEnded}, nil
 }
 
-// StartSession records the first Turn, runs Script and returns a fresh Session id.
-func (c *ScriptedCoder) StartSession(ctx context.Context, agent, firstTurn string) (string, error) {
+// StartSession records the first Turn, runs Script and returns a fresh Session
+// id. Like the real runtime it is idempotent per Run: a second call for a Run
+// that already has a Session returns that Session and sends nothing.
+func (c *ScriptedCoder) StartSession(ctx context.Context, agent, runID, firstTurn string) (string, error) {
 	if c.StartError != nil {
 		return "", c.StartError
 	}
 	c.mu.Lock()
+	if id, ok := c.byRun[runID]; ok {
+		c.mu.Unlock()
+		return id, nil
+	}
 	id := fmt.Sprintf("session-%d", len(c.turns)+1)
+	if c.byRun == nil {
+		c.byRun = map[string]string{}
+	}
+	c.byRun[runID] = id
 	turn := TurnReceived{Agent: agent, SessionID: id, Text: firstTurn}
 	c.turns = append(c.turns, turn)
 	script := c.Script

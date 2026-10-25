@@ -52,6 +52,7 @@ func (d *Dispatcher) handOff(ctx context.Context, run Run, h handOff) error {
 		// runtime is one reason for handing off.
 		transcript = []byte(fmt.Sprintf("transcript unavailable: %v\n", err))
 	}
+	h.result.HandOffComment = h.comment
 	if err := d.record(ctx, run, h.state, h.result, transcript); err != nil {
 		return err
 	}
@@ -102,8 +103,11 @@ func (d *Dispatcher) completeHandOffs(ctx context.Context) error {
 			if run.State != RunNeedsInfo && run.State != RunHandedOff {
 				continue
 			}
-			h, err := d.storedHandOff(ctx, run)
-			if err == nil {
+			if d.handOffFinished(t, run) {
+				continue
+			}
+			h, ok, err := d.storedHandOff(ctx, run)
+			if err == nil && ok {
 				err = d.completeHandOff(ctx, run, h)
 			}
 			if err != nil {
@@ -114,21 +118,35 @@ func (d *Dispatcher) completeHandOffs(ctx context.Context) error {
 	return errors.Join(errs...)
 }
 
-// storedHandOff rebuilds a finished Run's Hand-off from its Run Result.
-func (d *Dispatcher) storedHandOff(ctx context.Context, run Run) (handOff, error) {
+// handOffFinished reports whether the Ticket already shows the whole Hand-off
+// of run: no longer agent-running, and a comment from the Run saying it stopped.
+func (d *Dispatcher) handOffFinished(t Ticket, run Run) bool {
+	if t.HasLabel(LabelRunning) {
+		return false
+	}
+	return slices.ContainsFunc(t.Comments, func(c Comment) bool {
+		return strings.HasPrefix(c.Body, "Run "+run.ID+" needs more information") ||
+			strings.HasPrefix(c.Body, "Run "+run.ID+" has stopped")
+	})
+}
+
+// storedHandOff rebuilds a finished Run's Hand-off from the Run Result it
+// stored. A Run that finished before the comment was stored has nothing to finish.
+func (d *Dispatcher) storedHandOff(ctx context.Context, run Run) (handOff, bool, error) {
 	data, err := d.artifacts.Get(ctx, runPrefix(run)+"result.json")
 	if err != nil {
-		return handOff{}, err
+		return handOff{}, false, err
 	}
 	var result runResult
 	if err := json.Unmarshal(data, &result); err != nil {
-		return handOff{}, err
+		return handOff{}, false, err
 	}
-	switch {
-	case run.State == RunNeedsInfo:
-		return needsInfoHandOff(run, result), nil
-	case result.Status == "blocked":
-		return humanHandOff(run, "The Coder reported it is blocked.", result), nil
+	if result.HandOffComment == "" {
+		return handOff{}, false, nil
 	}
-	return humanHandOff(run, result.Summary, result), nil
+	label := LabelHuman
+	if run.State == RunNeedsInfo {
+		label = LabelNeedsInfo
+	}
+	return handOff{state: run.State, label: label, result: result, comment: result.HandOffComment}, true, nil
 }

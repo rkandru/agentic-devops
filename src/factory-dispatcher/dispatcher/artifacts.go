@@ -17,6 +17,9 @@ type runResult struct {
 	Summary      string   `json:"summary"`
 	Questions    []string `json:"questions,omitempty"`
 	SubmissionID string   `json:"submission_id,omitempty"`
+	// HandOffComment is the comment a Hand-off posts, kept so a crash between
+	// ending the Run and posting it can be finished with the very same text.
+	HandOffComment string `json:"handoff_comment,omitempty"`
 }
 
 // finish writes the Run's artifacts and then moves it to a terminal state, so a

@@ -31,8 +31,14 @@ In `src/factory-dispatcher/`:
 - A crash between `StartCIRound` and `SendTurn` ends in a Hand-off (the Turn reads as ended without a Run Result), not a resend: the Dispatcher cannot tell an unsent Turn from a Coder that went quiet. A `awaiting-ci` Run resumes from the database.
 - Tests: `world.restart`, `crashAt` and `sweepUntilCrash` simulate a process dying at a chosen Forge or runtime call.
 
+Follow-ups from the review, also done:
+- `Serve` sweeps at start, so recovery does not wait an interval.
+- The Frontier is ordered by `Ticket.CreatedAt`, then number, then repo. The real Forge adapter must fill `CreatedAt`.
+- The Hand-off comment is stored in `result.json` and replayed on recovery, so it cannot drift from the live one. A finished Hand-off (no `agent-running`, its comment present) is skipped without reading the artifact store.
+- A claim the operator took back before its Session started now stores a `cancelled` result.
+- `AgentRuntime.StartSession` takes the Run id and must be idempotent per Run (a repeat returns the existing Session and sends nothing). Recovery relies on this after a crash that loses the Session id; the fake Coder honours it. **The kagent adapter (ticket 13) must too.**
+
 Left alone:
-- A crash between `StartSession` and `SetImplementing` loses the Session id, so recovery starts a second Session on the same Run (one extra Turn, same token). Closing it needs an idempotency key on `StartSession`, which the kagent adapter (ticket 13) can supply.
-- `Serve` still does its first sweep one interval after start; an existing test asserts that.
-- The frontier order is by Ticket number, not creation time.
-- Review notes, not fixed: the cap assumes one Dispatcher process (no cross-process lock); `completeHandOffs` re-reads each handed-off Ticket's `result.json` every sweep, which grows with old Hand-offs; the rebuilt Hand-off comment must stay in step with the live one; `startRun` cancels silently if a Ticket loses both labels before its Session starts.
+- The cap assumes one Dispatcher process (no cross-process lock).
+- `completeHandOffs` still makes one `LatestRun` query per Ticket labelled `agent-running`, `needs-info` or `ready-for-human` each sweep.
+- A Hand-off recorded before `result.json` carried the comment is not finished after a crash.
