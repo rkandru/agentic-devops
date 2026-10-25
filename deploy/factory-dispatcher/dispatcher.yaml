@@ -1,0 +1,153 @@
+# The Agent Factory's Dispatcher (ticket 13). Applied by
+# scripts/factory-dispatcher-deploy.sh, which fills the __PLACEHOLDERS__ and
+# creates the Secrets this reads. The namespace (Pod Security `restricted`) is
+# made by scripts/lib/factory-env.sh.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: factory-dispatcher
+  namespace: factory
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: factory-dispatcher
+  namespace: factory
+spec:
+  # One Dispatcher process: sweeps assume it (ADR 0006).
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: factory-dispatcher
+  template:
+    metadata:
+      labels:
+        app: factory-dispatcher
+    spec:
+      serviceAccountName: factory-dispatcher
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: dispatcher
+          image: __DISPATCHER_IMAGE__
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: FACTORY_REPOS
+              value: "__FACTORY_REPOS__"
+            - name: GITHUB_APP_ID
+              valueFrom:
+                secretKeyRef: {name: factory-github-app, key: app-id}
+            - name: GITHUB_APP_KEY_FILE
+              value: /secrets/github-app/private-key.pem
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef: {name: factory-dispatcher-db, key: DATABASE_URL}
+            # AWS_REGION, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, S3_BUCKET
+          envFrom:
+            - secretRef:
+                name: factory-s3
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 20
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - {name: github-app, mountPath: /secrets/github-app, readOnly: true}
+            - {name: git-cache, mountPath: /var/cache/factory}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: github-app
+          secret:
+            secretName: factory-github-app
+            defaultMode: 0400
+        - name: git-cache
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+---
+# ClusterIP only: nothing outside the cluster can reach the Dispatcher.
+apiVersion: v1
+kind: Service
+metadata:
+  name: factory-dispatcher
+  namespace: factory
+spec:
+  type: ClusterIP
+  selector:
+    app: factory-dispatcher
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+# Cilium selects the pod, so everything not listed is dropped (an endpoint no
+# policy selects keeps unrestricted egress).
+#
+# In: kagent's controller (push callbacks) and the Coder side (the factory
+# tools), and the node for kubelet probes. Out: DNS, kagent, the shared
+# Postgres, GitHub and S3.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: factory-dispatcher
+  namespace: factory
+spec:
+  endpointSelector:
+    matchLabels:
+      app: factory-dispatcher
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kagent
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: ate-system
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+    - fromEntities: [host, remote-node]
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+          rules:
+            dns:
+              - matchPattern: "*"
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kagent
+            app.kubernetes.io/component: controller
+      toPorts:
+        - ports: [{port: "8083", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: agentic
+            app: postgres
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]
+    - toFQDNs:
+        - matchName: api.github.com
+        - matchName: github.com
+        - matchPattern: "*.amazonaws.com"
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]

@@ -9,4 +9,8 @@ You implement one Ticket in a sandbox. You are read-only on GitHub.
    (`tdd` where there is a test seam, `code-review` at the end).
 3. Run the Ticket's check commands and make them pass.
 4. Commit on a local branch. Do not push (you cannot).
-5. Finish with a short summary: what changed, checks run, commit hash.
+5. Hand over with the factory tools: `submit_changes` with your commits as a
+   base64 git bundle (`git bundle create /tmp/out.bundle HEAD ^<base commit>`),
+   then `report_result` with status done, needs_info or blocked, a short
+   summary (what changed, checks run) and the submission_id. The Run token and
+   base commit are at the top of your Turn.

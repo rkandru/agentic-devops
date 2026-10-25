@@ -91,6 +91,11 @@ spec:
             k8s:io.kubernetes.pod.namespace: keycloak
         - matchLabels:
             k8s:io.kubernetes.pod.namespace: kagent
+        # The factory Dispatcher, which keeps its Runs in its own database
+        # (deploy/factory-dispatcher/, scripts/factory-dispatcher-deploy.sh).
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: factory
+            app: factory-dispatcher
       toPorts:
         - ports: [{port: "5432", protocol: TCP}]
     # The in-namespace bootstrap Job (postgres-bootstrap.yaml) creates the

@@ -1,0 +1,3 @@
+dispatchertest
+**/*_test.go
+.gitignore

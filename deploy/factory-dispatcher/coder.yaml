@@ -1,0 +1,85 @@
+# The Coder on the live path (ticket 13): the spike Coder plus the factory
+# tools. Applied by scripts/factory-dispatcher-deploy.sh with the Harness image
+# and S3 bucket filled in.
+apiVersion: api.kagent.dev/v1alpha3
+kind: Harness
+metadata:
+  name: coder
+  namespace: kagent
+spec:
+  codex: {}
+  workload:
+    image: __HARNESS_IMAGE__
+  substrate:
+    workerPoolRef:
+      name: kagent-default
+    snapshotPolicy:
+      location: s3://__FACTORY_S3_BUCKET__/factory-local/substrate/
+---
+# The factory tools, served by the Dispatcher (ADR 0004).
+apiVersion: api.kagent.dev/v1alpha3
+kind: RemoteMCPServer
+metadata:
+  name: factory-tools
+  namespace: kagent
+spec:
+  description: The Dispatcher's factory tools - submit_changes and report_result.
+  url: http://factory-dispatcher.factory.svc.cluster.local:8080/mcp
+  protocol: STREAMABLE_HTTP
+  timeout: 120s
+---
+# As the spike's policy, plus the Dispatcher. The tool origin carries no
+# credential: the Run token in each call is the only authority.
+apiVersion: api.kagent.dev/v1alpha3
+kind: EgressPolicy
+metadata:
+  name: coder
+  namespace: kagent
+spec:
+  destinations:
+    - origin: https://github.com
+      authentication:
+        header: Authorization
+        prefix: "Basic "
+        secretKeyRef:
+          name: factory-github-read
+          key: git-basic
+    - origin: https://ghcr.io
+    - origin: http://factory-dispatcher.factory.svc.cluster.local:8080
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: coder
+  namespace: kagent
+spec:
+  harnessRef:
+    name: coder
+  egressPolicyRefs:
+    - name: coder
+  template:
+    inline:
+      description: The factory Coder.
+      modelConfig:
+        name: default-model-config
+      systemPrompt: |
+        You are the factory Coder. Follow /data/codex/AGENTS.md and the
+        implement skill. You cannot push: commit locally in /data/workspace.
+
+        Every Turn begins with "Run token: <token>", the repository, the Ticket
+        and "Base commit: <sha>". To finish a Turn, use the factory tools:
+        1. submit_changes(run_token, base_commit, bundle): bundle is your
+           commits as a base64-encoded git bundle, made from the repository with
+           `git bundle create /tmp/out.bundle HEAD ^<base commit>` and
+           `base64 -w0 /tmp/out.bundle`. It returns a submission_id. If it
+           refuses (for example Protected Paths), fix the Submission or report
+           blocked.
+        2. report_result(run_token, status, summary, submission_id, questions):
+           status is done (with the submission_id), needs_info (with questions)
+           or blocked. Call it exactly once, last.
+        Never put the Run token anywhere but these two calls.
+      tools:
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: factory-tools
