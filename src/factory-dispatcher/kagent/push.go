@@ -197,6 +197,7 @@ func (r *Runtime) Handler() http.Handler {
 		case event.Task != nil:
 			state = event.Task.Status.State
 		}
+		log.Printf("push callback for session %s: %s", sessionID, state)
 		if stopped(state) && r.wake != nil {
 			r.wake()
 		}
