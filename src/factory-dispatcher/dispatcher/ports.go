@@ -172,6 +172,10 @@ type Run struct {
 	TurnStartedAt time.Time
 	// CIRounds is how many CI Rounds the Run has started.
 	CIRounds int
+	// AwaitingCISince is when the Run last went to awaiting-ci: the start of
+	// the wait for its required checks. Zero for a Run that went there before
+	// this was recorded, which has no wait limit.
+	AwaitingCISince time.Time
 	// SubmissionID and Summary are from the Run Result that put the Run in
 	// awaiting-ci: the Submission whose head CI is checking, and what to say
 	// on the pull request.
@@ -215,8 +219,8 @@ type Store interface {
 	// moves it to implementing. A Run that already finished stays finished.
 	SetImplementing(ctx context.Context, runID, sessionID string, turnStartedAt time.Time) error
 	// AwaitCI records the Run Result that reported done (its Submission and
-	// summary) and moves a claimed or implementing Run to awaiting-ci.
-	AwaitCI(ctx context.Context, runID, submissionID, summary string) error
+	// summary) and moves a claimed or implementing Run to awaiting-ci, since at.
+	AwaitCI(ctx context.Context, runID, submissionID, summary string, at time.Time) error
 	// StartCIRound moves an awaiting-ci Run back to implementing for a new
 	// Turn started at turnStartedAt, and counts the CI Round.
 	StartCIRound(ctx context.Context, runID string, turnStartedAt time.Time) error

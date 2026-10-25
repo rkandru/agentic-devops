@@ -35,7 +35,7 @@ func (d *Dispatcher) reconcileAwaitingCI(ctx context.Context, run Run) error {
 		return fmt.Errorf("read checks: %w", err)
 	}
 	var failing []CheckResult
-	pending := false
+	var pending []string
 	for _, r := range results {
 		switch r.State {
 		case CheckFailed:
@@ -43,16 +43,27 @@ func (d *Dispatcher) reconcileAwaitingCI(ctx context.Context, run Run) error {
 			failing = append(failing, r)
 		case CheckPassed:
 		default:
-			pending = true
+			pending = append(pending, r.Name)
 		}
 	}
 	switch {
 	case len(failing) > 0:
 		return d.ciFailed(ctx, run, failing)
-	case pending:
+	case len(pending) > 0:
+		if d.overCIWait(run) {
+			return d.handOffError(ctx, run, fmt.Sprintf("Required checks did not report within %s: %s. Check the names in %s and that CI ran on the pull request.",
+				describeDuration(d.cfg.Limits.CIWait), strings.Join(pending, ", "), ContractPath))
+		}
 		return nil
 	}
 	return d.ciPassed(ctx, run, results)
+}
+
+// overCIWait reports whether the Run has waited for its required checks longer
+// than the CI wait limit. A zero limit, or a Run with no recorded start, never does.
+func (d *Dispatcher) overCIWait(run Run) bool {
+	limit := d.cfg.Limits.CIWait
+	return limit > 0 && !run.AwaitingCISince.IsZero() && d.clock.Now().Sub(run.AwaitingCISince) > limit
 }
 
 // ciPassed marks the pull request ready for review and ends the Run.
