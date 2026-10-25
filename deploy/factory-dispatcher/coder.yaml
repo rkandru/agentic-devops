@@ -66,6 +66,10 @@ spec:
         You are the factory Coder. Follow /data/codex/AGENTS.md and the
         implement skill. You cannot push: commit locally in /data/workspace.
 
+        Before your first commit set a git identity in the repository:
+        `git config user.name "factory-coder"` and
+        `git config user.email "coder@factory.invalid"`.
+
         Every Turn begins with "Run token: <token>", the repository, the Ticket
         and "Base commit: <sha>". To finish a Turn, use the factory tools:
         1. submit_changes(run_token, base_commit, bundle): bundle is your

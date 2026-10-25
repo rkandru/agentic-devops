@@ -12,7 +12,8 @@
 # Optional environment (or the factory env file):
 #   FACTORY_REPOS           owner/name=agent,...   default rkandru/factory-sandbox=coder
 #   FACTORY_HARNESS_IMAGE   the Coder harness, digest-pinned (default: ticket 06's)
-#   FACTORY_S3_BUCKET       required, for the Coder's Snapshots
+#   FACTORY_S3_BUCKET       required, for the Coder's Snapshots and the Run Artifacts
+#   FACTORY_S3_REGION       required, for the Dispatcher's S3 egress rule
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=lib/factory-env.sh
@@ -23,6 +24,7 @@ image="${1:-${FACTORY_DISPATCHER_IMAGE_REF:-}}"
 harness="${FACTORY_HARNESS_IMAGE:-ghcr.io/rkandru/factory-harness@sha256:f5943fde258ddafbaa9b6b4d9a3c94fed615fb369af66f1380fa877b3ce41e34}"
 repos="${FACTORY_REPOS:-rkandru/factory-sandbox=coder}"
 : "${FACTORY_S3_BUCKET:?set in the factory env file}"
+: "${FACTORY_S3_REGION:?set in the factory env file}"
 [ -n "${image}" ] || { echo "usage: $0 <dispatcher-image@sha256:digest>" >&2; exit 2; }
 for ref in "${image}" "${harness}"; do
   case "${ref}" in *@sha256:*) ;; *) echo "image must be digest-pinned: ${ref}" >&2; exit 2 ;; esac
@@ -64,7 +66,9 @@ echo "database ${db} ready"
 
 render() {
   sed -e "s|__DISPATCHER_IMAGE__|${image}|" -e "s|__FACTORY_REPOS__|${repos}|" \
-      -e "s|__HARNESS_IMAGE__|${harness}|" -e "s|__FACTORY_S3_BUCKET__|${FACTORY_S3_BUCKET}|" "$1"
+      -e "s|__HARNESS_IMAGE__|${harness}|" -e "s|__FACTORY_S3_BUCKET__|${FACTORY_S3_BUCKET}|" \
+      -e "s|__S3_BUCKET_HOST__|${FACTORY_S3_BUCKET}.s3.${FACTORY_S3_REGION}.amazonaws.com|" \
+      -e "s|__S3_REGION_HOST__|s3.${FACTORY_S3_REGION}.amazonaws.com|" "$1"
 }
 render "${here}/deploy/factory-dispatcher/dispatcher.yaml" | kubectl apply -f -
 kubectl -n factory rollout status deploy/factory-dispatcher --timeout=180s

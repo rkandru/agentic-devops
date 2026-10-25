@@ -150,6 +150,9 @@ spec:
     - toFQDNs:
         - matchName: api.github.com
         - matchName: github.com
-        - matchPattern: "*.amazonaws.com"
+        # Exact hosts: a Cilium `*` matches one DNS label, so *.amazonaws.com
+        # would not cover <bucket>.s3.<region>.amazonaws.com.
+        - matchName: __S3_BUCKET_HOST__
+        - matchName: __S3_REGION_HOST__
       toPorts:
         - ports: [{port: "443", protocol: TCP}]
