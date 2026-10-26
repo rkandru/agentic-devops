@@ -15,6 +15,7 @@ Vocabulary (Ticket, Run, Turn, CI Round, Run Result, Hand-off, Frontier, Blockin
 | [adapters-and-tests.md](adapters-and-tests.md) | The Forge on GitHub (App auth, issues, dependencies, git bundle push, PRs, checks); the AgentRuntime on kagent (A2A 1.0 over gRPC, Sessions, push-callback JWT, transcript renderer); SQL guards in the Store and the S3 ArtifactStore; the test fakes (Seam 1), how to add a test, test index by behaviour |
 | [ops-and-findings.md](ops-and-findings.md) | Images, manifests, network policies, secrets, scripts, debugging a stuck Run; what was verified live vs only in tests; incidents and fixes |
 | [status-and-roadmap.md](status-and-roadmap.md) | Tickets 01-18, status, contradictions between spec and code; pending tickets, known gaps, production-grade work (size, priority), and where each gap is ticketed |
+| [deploy-to-a-new-environment.md](deploy-to-a-new-environment.md) | Standing the Factory up in another GitHub org, AWS account and cluster where kagent already runs: preflight, GitHub App and tokens, S3 and IAM, Artifactory images, secrets, Snapshots, deploy, smoke test, every hardcoded homelab value |
 
 ## Reading path
 
