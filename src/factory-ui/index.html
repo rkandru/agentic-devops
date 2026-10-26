@@ -1,0 +1,530 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How the Agent Factory works</title>
+<style>
+  :root {
+    --bg: #f6f6f4; --surface: #fff; --surface-2: #f0f0ed; --line: #e2e2dd;
+    --text: #1b1b19; --muted: #6c6c66;
+    --accent: #3b5bdb; --accent-soft: #e7ebfc; --ok: #2b8a3e; --warn: #d9730d; --bad: #c92a2a; --idle: #868e96;
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #121214; --surface: #1a1a1d; --surface-2: #232327; --line: #2e2e33;
+      --text: #ececea; --muted: #9a9a94;
+      --accent: #7c93f5; --accent-soft: #232a4a; --ok: #51cf66; --warn: #ffa94d; --bad: #ff6b6b; --idle: #868e96;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; scroll-padding-top: 20px; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  button, input, textarea, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  code, .mono { font-family: var(--mono); font-size: 0.86em; }
+  :not(pre) > code { background: var(--surface-2); padding: 1px 5px; border-radius: 4px; }
+  a { color: var(--accent); }
+  button:focus-visible, a:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .layout { display: grid; grid-template-columns: 200px minmax(0, 1fr); gap: 40px; max-width: 1100px; margin: 0 auto; padding: 0 24px; }
+  nav { position: sticky; top: 0; align-self: start; padding: 28px 0; height: 100vh; overflow: auto; }
+  nav b { display: block; font-size: 13px; margin-bottom: 14px; letter-spacing: -0.01em; }
+  nav a { display: block; color: var(--muted); text-decoration: none; font-size: 13.5px; padding: 4px 10px; border-left: 2px solid var(--line); transition: color 120ms ease, border-color 120ms ease; }
+  nav a.on { color: var(--text); border-left-color: var(--accent); }
+  @media (hover: hover) and (pointer: fine) { nav a:hover { color: var(--text); } }
+
+  article { padding: 28px 0 80px; min-width: 0; }
+  section { padding: 36px 0; border-top: 1px solid var(--line); }
+  section:first-of-type { border-top: 0; padding-top: 0; }
+  h1 { font-size: 32px; line-height: 1.15; letter-spacing: -0.03em; margin: 0 0 12px; }
+  h2 { font-size: 22px; letter-spacing: -0.02em; margin: 0 0 6px; }
+  h3 { font-size: 14px; margin: 20px 0 8px; }
+  .lede { font-size: 17px; color: var(--muted); max-width: 62ch; margin: 0 0 18px; }
+  p { margin: 0 0 12px; max-width: 68ch; }
+  .src { font-size: 12px; color: var(--muted); margin: 0 0 16px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+  .pad { padding: 16px 18px; }
+  .btn { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 6px 13px; font-size: 13.5px; transition: transform 140ms var(--ease-out), background-color 120ms ease; }
+  .btn:active { transform: scale(0.97); }
+  .btn[aria-pressed="true"], .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  @media (hover: hover) and (pointer: fine) { .btn:hover:not(:disabled):not([aria-pressed="true"]):not(.primary) { background: var(--surface-2); } }
+  .chip { display: inline-block; font-size: 12px; padding: 1px 9px; border-radius: 99px; background: var(--surface-2); white-space: nowrap; }
+  .chip.ok { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+  .chip.warn { background: color-mix(in srgb, var(--warn) 18%, transparent); color: var(--warn); }
+  .chip.bad { background: color-mix(in srgb, var(--bad) 18%, transparent); color: var(--bad); }
+  .chip.accent { background: var(--accent-soft); color: var(--accent); }
+
+  /* stat strip */
+  .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 18px 0; }
+  .strip > div { padding: 12px 14px; }
+  .strip small { color: var(--muted); display: block; font-size: 12px; }
+  .strip strong { font-size: 17px; letter-spacing: -0.01em; }
+
+  /* architecture */
+  .arch { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .node { text-align: left; padding: 12px 14px; border: 1px solid var(--line); background: var(--surface); border-radius: 10px; transition: border-color 120ms ease, background-color 120ms ease; }
+  .node small { color: var(--muted); display: block; font-size: 12px; }
+  .node[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+  .node.link { border-style: dashed; }
+  .panel { margin-top: 12px; padding: 14px 18px; min-height: 120px; transition: opacity 160ms var(--ease-out); }
+  .panel.swap { opacity: 0; }
+  .panel ul { margin: 6px 0 0; padding-left: 18px; }
+  .panel li { margin-bottom: 3px; }
+
+  /* run walkthrough */
+  .lanes { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; margin-bottom: 10px; }
+  .lane { text-align: center; font-size: 12px; padding: 6px 2px; border-radius: 8px; background: var(--surface-2); color: var(--muted); transition: background-color 150ms ease, color 150ms ease; }
+  .lane.from { background: var(--accent); color: #fff; }
+  .lane.to { background: var(--accent-soft); color: var(--accent); outline: 1px solid var(--accent); }
+  .steplist { list-style: none; margin: 0; padding: 0; max-height: 330px; overflow: auto; }
+  .steplist button { display: grid; grid-template-columns: 26px 1fr; gap: 8px; width: 100%; text-align: left; border: 0; background: none; padding: 6px 8px; border-radius: 8px; font-size: 13.5px; }
+  .steplist button[aria-current="step"] { background: var(--accent-soft); }
+  .steplist .n { color: var(--muted); font-family: var(--mono); font-size: 12px; }
+  .steplist .past { color: var(--muted); }
+  .run-grid { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; }
+  .live dl { display: grid; grid-template-columns: 82px 1fr; gap: 6px 8px; margin: 0; font-size: 13px; }
+  .live dt { color: var(--muted); } .live dd { margin: 0; }
+  .explain { margin: 12px 0 0; padding: 12px 14px; border-radius: 10px; background: var(--surface-2); min-height: 74px; font-size: 14px; }
+  .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .controls label { font-size: 13.5px; margin-left: auto; display: flex; gap: 6px; align-items: center; }
+
+  /* states */
+  .states { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .state { border: 1px solid var(--line); background: var(--surface); border-radius: 9px; padding: 7px 12px; font-size: 13.5px; transition: border-color 120ms ease, background-color 120ms ease; }
+  .state[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+  .state.term { border-style: dashed; }
+  .arrow { color: var(--muted); }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  .tablewrap { overflow-x: auto; }
+
+  /* frontier sim */
+  .sim { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 16px; }
+  .tk { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 9px 12px; border-bottom: 1px solid var(--line); }
+  .tk:last-child { border-bottom: 0; }
+  .tk .num { font-family: var(--mono); color: var(--muted); font-size: 12px; }
+  .tk small { color: var(--muted); display: block; font-size: 12px; }
+  .tk.closed { opacity: .5; }
+  .slots { display: flex; gap: 5px; margin: 8px 0 14px; }
+  .slot { flex: 1; height: 26px; border-radius: 6px; border: 1px dashed var(--line); font-size: 12px; display: grid; place-items: center; color: var(--muted); }
+  .slot.on { background: var(--accent); border: 1px solid var(--accent); color: #fff; }
+
+  /* path checker */
+  textarea { width: 100%; min-height: 150px; font: 13px/1.5 var(--mono); padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); resize: vertical; }
+  input[type="text"] { width: 100%; font: 13px var(--mono); padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .verdict { font-family: var(--mono); font-size: 13px; }
+  .verdict div { padding: 4px 0; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; gap: 10px; }
+  .verdict span.why { color: var(--muted); font-family: system-ui, sans-serif; font-size: 12px; }
+  .refuse { color: var(--bad); } .allow { color: var(--ok); }
+
+  /* glossary */
+  .gloss { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+  .gloss > div { padding: 11px 14px; font-size: 13.5px; }
+  .gloss b { display: block; }
+  .gloss small { color: var(--muted); }
+
+  @media (max-width: 860px) {
+    .layout { grid-template-columns: 1fr; gap: 0; padding: 0 16px; }
+    nav { position: static; height: auto; padding: 14px 0 0; display: flex; gap: 6px; overflow-x: auto; }
+    nav b { display: none; }
+    nav a { border: 1px solid var(--line); border-radius: 99px; white-space: nowrap; padding: 3px 12px; }
+    nav a.on { border-color: var(--accent); }
+    .arch, .run-grid, .sim, .two { grid-template-columns: 1fr; }
+    h1 { font-size: 26px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .panel { transition: none; }
+    .btn:active { transform: none; }
+  }
+</style>
+</head>
+<body>
+<div class="layout">
+<nav id="nav" aria-label="Sections">
+  <b>Agent Factory</b>
+  <a href="#overview">Overview</a>
+  <a href="#architecture">Architecture</a>
+  <a href="#run">One Run, step by step</a>
+  <a href="#states">Run states</a>
+  <a href="#frontier">Frontier and the cap</a>
+  <a href="#protected">Protected Paths</a>
+  <a href="#handoffs">CI Rounds and Hand-offs</a>
+  <a href="#status">What is built</a>
+  <a href="#glossary">Glossary</a>
+  <a href="#docs">The docs</a>
+</nav>
+
+<article>
+<section id="overview">
+  <h1>How the Agent Factory works</h1>
+  <p class="lede">A human labels a GitHub issue <code>ready-for-agent</code>. A Go service, the <b>Dispatcher</b>, hands it to a <b>Coder</b> agent in a sandbox, receives the Coder's commits, pushes them as a GitHub App, watches CI, and either marks a pull request ready for review or gives the Ticket back to a human.</p>
+  <div class="strip">
+    <div class="card"><small>The Coder can</small><strong>read the repo, never write</strong></div>
+    <div class="card"><small>Who writes to GitHub</small><strong>only the Dispatcher</strong></div>
+    <div class="card"><small>"Done" means</small><strong>PR with green required checks</strong></div>
+    <div class="card"><small>Merging</small><strong>always a human</strong></div>
+  </div>
+  <p>Planning stays with people (ADR 0001): requirements, specs and the Ticket breakdown happen locally. The factory only <i>executes</i> Tickets. This page is an interactive companion to <code>docs/agent-factory</code>; every number and name here comes from those docs.</p>
+  <p class="src">Source: README.md, GLOSSARY.md, ADR 0001, ADR 0003</p>
+</section>
+
+<section id="architecture">
+  <h2>Architecture</h2>
+  <p class="src">Pick a component to see what it does and what it talks to. Source: README.md "Architecture", ops-and-findings.md section 1</p>
+  <div class="arch" id="arch"></div>
+  <div class="card panel" id="arch-panel"></div>
+</section>
+
+<section id="run">
+  <h2>One Run, step by step</h2>
+  <p class="src">A Run is one attempt at one Ticket. Source: README.md sequence diagram, dispatcher.md sections 2, 4, 5</p>
+  <div class="controls">
+    <button class="btn" id="prev">Back</button>
+    <button class="btn primary" id="next">Next</button>
+    <button class="btn" id="reset">Restart</button>
+    <label><input type="checkbox" id="fail"> CI fails once</label>
+  </div>
+  <div class="lanes" id="lanes"></div>
+  <div class="run-grid">
+    <div>
+      <div class="card pad"><ol class="steplist" id="steps"></ol></div>
+      <div class="explain" id="explain"></div>
+    </div>
+    <div class="card pad live" id="live"></div>
+  </div>
+</section>
+
+<section id="states">
+  <h2>Run states</h2>
+  <p class="src">Select a state. Names are the database values. Source: dispatcher.md section 3, README.md "Run states"</p>
+  <div class="states" id="state-btns"></div>
+  <div class="card pad" style="margin-top:12px" id="state-detail"></div>
+  <h3>Every transition</h3>
+  <div class="card tablewrap"><table id="trans"></table></div>
+</section>
+
+<section id="frontier">
+  <h2>Frontier and the concurrency cap</h2>
+  <p>The <b>Frontier</b> is the set of Ready Tickets whose Blocking Edges are all closed. Each sweep claims from it, oldest first, until the cap is full. A Run waiting on CI still holds a slot.</p>
+  <p class="src">Try it: set the cap, press "Run a sweep", then "PR merged" on a running Ticket to close it. Source: dispatcher.md section 2</p>
+  <div class="controls">
+    <button class="btn primary" id="sweep">Run a sweep</button>
+    <button class="btn" id="sim-reset">Reset</button>
+    <label>Cap (<code>MAX_CONCURRENT_RUNS</code>)
+      <select id="cap"><option>1</option><option>2</option><option selected>3</option></select></label>
+  </div>
+  <div class="sim">
+    <div class="card" id="tk"></div>
+    <div class="card pad"><b style="font-size:13px">Slots</b><div class="slots" id="slots"></div><div id="sim-log" style="font-size:13px;color:var(--muted)"></div></div>
+  </div>
+</section>
+
+<section id="protected">
+  <h2>Protected Paths</h2>
+  <p>A Submission may not touch a Protected Path, so the factory cannot rewrite its own opt-in file, the CI gate that vets its work, or CODEOWNERS. The check runs on <b>every path touched by any commit</b> in the bundle, even ones a later commit puts back.</p>
+  <p class="src">Edit either box. Source: dispatcher.md section 6 (<code>refusedPaths</code>). Matching has no <code>**</code>; <code>*</code> stays within one directory level.</p>
+  <div class="two">
+    <div>
+      <h3>Paths the Coder's commits changed</h3>
+      <textarea id="paths" spellcheck="false">README.md
+.github/workflows/ci.yml
+infra/dns/zone.yaml
+infrastructure.md
+config/prod.env
+factory-contract.yaml</textarea>
+      <h3>Contract <code>protectedPaths</code> (comma separated)</h3>
+      <input type="text" id="extra" value="infra/, *.env" spellcheck="false">
+      <p class="src" style="margin-top:8px">Always protected: <code>factory-contract.yaml</code>, <code>.github/workflows/</code>, <code>.github/CODEOWNERS</code></p>
+    </div>
+    <div><h3>Verdict</h3><div class="card pad verdict" id="verdict"></div></div>
+  </div>
+</section>
+
+<section id="handoffs">
+  <h2>CI Rounds and Hand-offs</h2>
+  <p>When the Coder reports <code>done</code>, the Session suspends and the Run waits in <code>awaiting-ci</code>. Each sweep looks at the required checks on the Submission's head commit.</p>
+  <div class="card pad" style="margin-bottom:14px">
+    <ul style="margin:0;padding-left:18px">
+      <li><b>Any required check failed</b> and CI Rounds remain: send the trimmed log tail into the <i>same</i> Session as a CI Round Turn (up to 3). A fourth failure hands the Ticket to a human.</li>
+      <li><b>Some still pending</b>: look again next sweep. After <code>CI_WAIT_LIMIT</code> (30 min) with checks that never report, the Ticket is handed back.</li>
+      <li><b>All green</b>: mark the PR ready for review, store the transcript and CI evidence, Run is <code>succeeded</code>. No comment, no label change.</li>
+    </ul>
+  </div>
+  <p class="src">A Hand-off gives the Ticket back to a human. The branch and draft PR stay. Source: dispatcher.md section 5</p>
+  <div class="card tablewrap"><table id="hand"></table></div>
+  <p style="margin-top:12px">To continue after a Hand-off: answer on the Ticket and re-label it <code>ready-for-agent</code>. A <b>new</b> Run starts on the <b>same branch</b> from its current head, with the whole comment thread as context (ADR 0005). The old <code>needs-info</code> or <code>ready-for-human</code> label is not removed automatically.</p>
+  <p>To <b>stop</b> a Run, remove <code>agent-running</code> or close the Ticket. The next sweep cancels it, silently.</p>
+</section>
+
+<section id="status">
+  <h2>What is built</h2>
+  <p class="src">Source: status-and-roadmap.md, ops-and-findings.md section 2, README.md "Current status"</p>
+  <div class="two">
+    <div class="card pad"><h3 style="margin-top:0">Seen working live</h3><ul style="margin:0;padding-left:18px" id="live-ok"></ul></div>
+    <div class="card pad"><h3 style="margin-top:0">Only proven in tests</h3><ul style="margin:0;padding-left:18px" id="live-no"></ul></div>
+  </div>
+  <h3>Tickets 01 to 18</h3>
+  <div class="card tablewrap"><table id="tickets"></table></div>
+  <h3>Known gaps worth knowing</h3>
+  <ul id="gaps" style="max-width:70ch"></ul>
+</section>
+
+<section id="glossary">
+  <h2>Glossary</h2>
+  <p class="src">Source: GLOSSARY.md</p>
+  <div class="gloss" id="gloss"></div>
+</section>
+
+<section id="docs">
+  <h2>The docs</h2>
+  <div class="card tablewrap"><table id="doctable"></table></div>
+  <p class="src" style="margin-top:12px">Truth order: the code is what runs. Where spec, tickets and code disagree, the docs say so (status-and-roadmap.md lists 14 contradictions).</p>
+</section>
+</article>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+// Fade a panel out, swap content, fade in: opacity only, 160ms.
+function swap(el, html) {
+  if (reduce) { el.innerHTML = html; return; }
+  el.classList.add("swap");
+  setTimeout(() => { el.innerHTML = html; el.classList.remove("swap"); }, 100);
+}
+
+/* ---------------- Architecture ---------------- */
+const NODES = {
+  github: { name: "GitHub", sub: "Issues, repos, PRs, CI", body: "Holds the Tickets (issues with labels and native dependencies as Blocking Edges), the repo with its branches and pull requests, the check runs, and each repo's <code>factory-contract.yaml</code>. The tracker is the source of truth for labels and comments; the database does not copy them.", talks: ["Dispatcher writes: labels, comments, branch pushes, PRs, as a GitHub App", "Coder reads: <code>git clone</code> with a read-only token injected at egress"] },
+  dispatcher: { name: "Dispatcher", sub: "Go service, namespace factory", body: "Sweeps GitHub every 60 s (or sooner when woken by a push callback), chooses Tickets from the Frontier, drives Runs, and performs <b>every</b> write to the code host. Serves <code>/mcp</code> (the Coder's two tools), <code>/push/</code> (kagent callbacks) and <code>/healthz</code>. One replica.", talks: ["GitHub: REST, GraphQL and git push as the App", "Postgres: SQL", "kagent: gRPC (CreateSession, SendMessage, ListTasks, CancelTask)", "S3: Put/Get Run Artifacts"] },
+  postgres: { name: "Postgres", sub: "db factory_dispatcher", body: "Stores the <code>runs</code> and <code>submissions</code> tables. A partial unique index guarantees <b>at most one unfinished Run per Ticket</b>, which backstops the sweep lock. Holds Run tokens, so backups matter (roadmap C5).", talks: ["Only the Dispatcher connects"] },
+  kagent: { name: "kagent", sub: "Runtime, alpha16 pinned", body: "Runs Coder Sessions. The Dispatcher talks A2A over gRPC to its controller on :8083. It suspends a Session to a Snapshot in S3 while CI runs, and posts a signed push callback (Ed25519 JWT) when a Turn finishes.", talks: ["Dispatcher: callback to <code>/push/&lt;sessionId&gt;</code>", "Coder: hosts the sandbox", "S3: Snapshots"] },
+  coder: { name: "Coder", sub: "Codex in a gVisor sandbox", body: "The agent that implements a Ticket. It can read the repository but <b>holds no write credentials</b>. Its only way out is two MCP tools on the Dispatcher: <code>submit_changes</code> and <code>report_result</code>, authorised by a per-Run token.", talks: ["GitHub: read-only clone", "Dispatcher: <code>submit_changes</code>, <code>report_result</code>"] },
+  s3: { name: "S3 bucket", sub: "factory-local/", body: "<b>Run Artifacts</b> under <code>runs/&lt;owner&gt;/&lt;repo&gt;/&lt;ticket&gt;/&lt;run-id&gt;/</code> (180 days): <code>transcript.txt</code>, <code>result.json</code>, <code>submissions/*.bundle</code>, <code>ci/after-round-N.json</code>. Also kagent Snapshots under <code>substrate/</code> (14 days), which are disposable.", talks: ["Dispatcher writes artifacts", "kagent writes Snapshots"] },
+};
+function archSelect(k) {
+  document.querySelectorAll(".node").forEach(n => n.setAttribute("aria-pressed", n.dataset.k === k));
+  const n = NODES[k];
+  swap($("arch-panel"), `<b>${n.name}</b> <span class="chip">${n.sub}</span><p style="margin-top:8px">${n.body}</p><b style="font-size:13px">Talks to</b><ul>${n.talks.map(t => `<li>${t}</li>`).join("")}</ul>`);
+}
+$("arch").innerHTML = Object.entries(NODES).map(([k, n]) => `<button class="node" data-k="${k}" aria-pressed="false"><b>${n.name}</b><small>${n.sub}</small></button>`).join("");
+$("arch").addEventListener("click", e => { const b = e.target.closest(".node"); if (b) archSelect(b.dataset.k); });
+$("arch-panel").innerHTML = `<span style="color:var(--muted)">Select a component above. The key rule: <b>only the Dispatcher writes to GitHub</b>; the Coder never does.</span>`;
+
+/* ---------------- One Run walkthrough ---------------- */
+const LANES = ["Human", "GitHub", "Dispatcher", "kagent", "Coder", "S3"];
+// [from, to, title, explanation, run state, Ticket labels, extra]
+const BASE = [
+  ["Human", "GitHub", "Label the Ticket ready-for-agent", "A person has planned the work and marked the Ticket fully specified. Nothing happens until the Dispatcher's next sweep.", "none", "ready-for-agent"],
+  ["Dispatcher", "GitHub", "Sweep: list Ready Tickets", "Every 60 s, or sooner on a push callback. Lists Tickets labelled <code>ready-for-agent</code> with comments and blockers. Tickets with an open Blocking Edge are skipped; the rest are ordered oldest first.", "none", "ready-for-agent"],
+  ["Dispatcher", "GitHub", "Read factory-contract.yaml", "On the repo's default branch. No file, or an invalid one, and the Ticket is never claimed: the Dispatcher posts one comment explaining why. The Contract also names the <code>requiredChecks</code> that gate the PR.", "none", "ready-for-agent"],
+  ["Dispatcher", "Dispatcher", "Claim: insert the Run", "Creates the Run with a 48-hex Run token and the base commit (the branch head if the Ticket was worked before, else the default branch head). The unique index makes a double claim impossible.", "claimed", "ready-for-agent"],
+  ["Dispatcher", "GitHub", "Relabel and comment", "<code>ready-for-agent</code> becomes <code>agent-running</code> (new label added before the old is removed, so a Ticket never has neither), and a pickup comment says which Run has it.", "claimed", "agent-running"],
+  ["Dispatcher", "kagent", "Create Session, send the first Turn", "The first Turn carries everything Run-specific: token, repo, Ticket text and comments, base commit, Run Limits, the Contract's setup and check commands. Idempotent per Run id, so a crash here can be retried.", "implementing", "agent-running"],
+  ["kagent", "Coder", "Coder starts the Turn", "kagent runs the Codex harness in a gVisor sandbox. It also names the Session <code>&lt;repo&gt;#&lt;n&gt; &lt;runId&gt;</code> so it is findable in the kagent UI.", "implementing", "agent-running"],
+  ["Coder", "GitHub", "Clone read-only", "The read token is injected at network egress; it is never in the sandbox. The Coder sets a git identity, implements the Ticket, and runs the Contract's checks.", "implementing", "agent-running"],
+  ["Coder", "Dispatcher", "submit_changes(token, base, bundle)", "The Coder sends its commits as a base64 git bundle. The Dispatcher checks the token, that <code>base_commit</code> matches the Run's, and the Protected Paths. It stores the bundle in S3 <i>before</i> pushing anything.", "implementing", "agent-running"],
+  ["Dispatcher", "GitHub", "Push branch, open a DRAFT pull request", "Non-forced push to <code>&lt;type&gt;/kagent-&lt;n&gt;-&lt;slug&gt;</code>, then a draft PR authored by the GitHub App, with <code>Closes #n</code>, the Run id and Session id.", "implementing", "agent-running"],
+  ["Coder", "Dispatcher", "report_result(done, submission_id)", "The Run Result: <code>done</code>, <code>needs_info</code> or <code>blocked</code>, with a summary. On <code>done</code> the summary goes into the PR body and the Run moves to <code>awaiting-ci</code>. The token stops working.", "awaiting-ci", "agent-running"],
+  ["kagent", "Dispatcher", "Push callback: Turn completed", "Wakes a sweep immediately. If a callback is dropped, polling still catches up within one interval. The Session suspends to a Snapshot in S3, so no compute idles during CI.", "awaiting-ci", "agent-running"],
+];
+const CHECK = ["Dispatcher", "GitHub", "Each sweep: check runs on the Submission head", "Looks at the Contract's required checks on the Submission's head commit. Pending means look again next sweep. Time spent here never counts as active time, but the Run still holds a concurrency slot.", "awaiting-ci", "agent-running"];
+const FAILPATH = [
+  ["Dispatcher", "kagent", "A required check failed: send a CI Round Turn", "The Run goes back to <code>implementing</code> <i>before</i> the Turn is sent, so the Coder's tool calls work. The failing log is trimmed to its last 4 KiB and sent into the <b>same</b> Session; the Coder keeps its workspace and context. Active time resets for the new Turn.", "implementing", "agent-running"],
+  ["Coder", "Dispatcher", "Fix, submit_changes, report_result again", "The Coder must resubmit <i>all</i> commits since the original base. The Dispatcher stores <code>ci/after-round-1.json</code> as evidence.", "awaiting-ci", "agent-running"],
+];
+const END = [
+  ["Dispatcher", "GitHub", "All required checks green: mark PR ready", "The draft PR becomes ready for review. Nothing is written to the Ticket: the PR is the signal.", "awaiting-ci", "agent-running"],
+  ["Dispatcher", "kagent", "Read the transcript", "Fetched from the Session as readable text.", "awaiting-ci", "agent-running"],
+  ["Dispatcher", "S3", "Write Run Artifacts", "<code>transcript.txt</code>, <code>result.json</code> and the CI evidence. A Run is never finished without its audit trail: artifacts are written first, then the database row.", "awaiting-ci", "agent-running"],
+  ["Human", "GitHub", "A person reviews and merges", "Merging closes the Ticket via <code>Closes #n</code>. The Run itself ended as <code>succeeded</code>. Note the Ticket still carries <code>agent-running</code> (known gap B1). Auto-merge is deliberately off.", "succeeded", "agent-running (stale)"],
+];
+function buildSteps(fail) { return [...BASE, CHECK, ...(fail ? [...FAILPATH, CHECK] : []), ...END]; }
+let steps = buildSteps(false), cur = 0;
+function drawRun() {
+  const s = steps[cur];
+  $("lanes").innerHTML = LANES.map(l => `<div class="lane ${l === s[0] ? "from" : l === s[1] ? "to" : ""}">${l}</div>`).join("");
+  $("steps").innerHTML = steps.map((t, i) => `<li><button data-i="${i}" ${i === cur ? 'aria-current="step"' : ""} class="${i < cur ? "past" : ""}"><span class="n">${i + 1}</span><span>${t[2]}</span></button></li>`).join("");
+  $("explain").innerHTML = `<b>${s[0]}${s[0] === s[1] ? "" : " → " + s[1]}</b><br>${s[3]}`;
+  const ci = steps.slice(0, cur + 1).filter(x => x[2].startsWith("A required check failed")).length;
+  $("live").innerHTML = `<b style="font-size:13px">At this step</b><dl style="margin-top:8px"><dt>Run state</dt><dd>${s[4] === "none" ? "no Run yet" : `<span class="chip accent">${s[4]}</span>`}</dd>
+    <dt>Ticket label</dt><dd><code>${s[5]}</code></dd><dt>CI Rounds</dt><dd>${ci} of 3</dd>
+    <dt>Slot held</dt><dd>${["claimed", "implementing", "awaiting-ci"].includes(s[4]) ? "yes" : "no"}</dd></dl>`;
+  $("prev").disabled = cur === 0; $("next").disabled = cur === steps.length - 1;
+  const act = document.querySelector('#steps [aria-current]'); if (act) act.scrollIntoView({ block: "nearest" });
+}
+$("next").onclick = () => { cur = Math.min(cur + 1, steps.length - 1); drawRun(); };
+$("prev").onclick = () => { cur = Math.max(cur - 1, 0); drawRun(); };
+$("reset").onclick = () => { cur = 0; drawRun(); };
+$("fail").onchange = e => { steps = buildSteps(e.target.checked); cur = Math.min(cur, steps.length - 1); drawRun(); };
+$("steps").addEventListener("click", e => { const b = e.target.closest("button[data-i]"); if (b) { cur = +b.dataset.i; drawRun(); } });
+drawRun();
+
+/* ---------------- States ---------------- */
+const STATES = {
+  claimed: { term: false, by: "claim inserts the Run", left: "startRun sends the first Turn", label: "ready-for-agent, then agent-running", slot: true, note: "Accepts tool calls. If the process dies here, the next sweep resumes it without duplicates." },
+  implementing: { term: false, by: "first Turn sent, or a CI Round started", left: "report_result, hand-off, cancel", label: "agent-running", slot: true, note: "Active time is counted per Turn against the 60 minute limit. A Turn that ends without a Run Result is handed off." },
+  "awaiting-ci": { term: false, by: "report_result done", left: "required check failed, all green, or hand-off", label: "agent-running", slot: true, note: "Tools are refused here. No active-time limit, but CI_WAIT_LIMIT (30 min) applies if checks never report. Holds a concurrency slot." },
+  succeeded: { term: true, by: "all required checks green", left: "final", label: "agent-running stays (gap B1)", slot: false, note: "PR marked ready. No Ticket comment." },
+  "needs-info": { term: true, by: "report_result needs_info", left: "final", label: "needs-info", slot: false, note: "The Coder's questions are posted. Answer and re-label ready-for-agent for a fresh Run on the same branch." },
+  "handed-off": { term: true, by: "blocked, no result, Turn failed, limits hit, CI Rounds used up, start failures", left: "final", label: "ready-for-human", slot: false, note: "A comment says why. Branch and draft PR remain." },
+  cancelled: { term: true, by: "agent-running removed or Ticket closed", left: "final", label: "untouched", slot: false, note: "Silent: nothing is written to the Ticket. The Run's Artifacts are still written." },
+};
+$("state-btns").innerHTML = Object.keys(STATES).map((k, i) => `${i === 3 ? '<span class="arrow">|</span>' : i ? '<span class="arrow">→</span>' : ""}<button class="state ${STATES[k].term ? "term" : ""}" data-s="${k}" aria-pressed="false">${k}</button>`).join("");
+function stateSelect(k) {
+  document.querySelectorAll(".state").forEach(b => b.setAttribute("aria-pressed", b.dataset.s === k));
+  const s = STATES[k];
+  swap($("state-detail"), `<b>${k}</b> ${s.term ? '<span class="chip">terminal</span>' : ""} <span class="chip ${s.slot ? "warn" : ""}">${s.slot ? "holds a concurrency slot" : "frees its slot"}</span>
+    <dl style="display:grid;grid-template-columns:110px 1fr;gap:4px 10px;margin:10px 0 0;font-size:14px"><dt style="color:var(--muted)">Entered by</dt><dd style="margin:0">${s.by}</dd>
+    <dt style="color:var(--muted)">Left by</dt><dd style="margin:0">${s.left}</dd><dt style="color:var(--muted)">Ticket label</dt><dd style="margin:0"><code>${s.label}</code></dd></dl><p style="margin:10px 0 0">${s.note}</p>`);
+}
+$("state-btns").addEventListener("click", e => { const b = e.target.closest(".state"); if (b) stateSelect(b.dataset.s); });
+$("state-detail").innerHTML = `<span style="color:var(--muted)">Dashed states are terminal. Only three states hold a slot.</span>`;
+$("trans").innerHTML = `<tr><th>From → To</th><th>Trigger</th></tr>` + [
+  ["claimed → implementing", "first Turn sent"], ["claimed → cancelled", "Ticket closed or label gone before the Session started"],
+  ["claimed → handed-off", "Contract unusable, repo de-opted, Session could not start"], ["implementing → awaiting-ci", "report_result done with a valid Submission"],
+  ["implementing → needs-info", "report_result needs_info"], ["implementing → handed-off", "blocked; Turn ended or failed with no result; active time exceeded"],
+  ["implementing → cancelled", "agent-running removed or Ticket closed"], ["awaiting-ci → implementing", "required check failed and CI Rounds remain"],
+  ["awaiting-ci → succeeded", "all required checks passed, PR marked ready"], ["awaiting-ci → handed-off", "CI Rounds used up, CI Round Turn not sent, or checks never reported in time"],
+  ["awaiting-ci → cancelled", "agent-running removed or Ticket closed"],
+].map(r => `<tr><td class="mono">${r[0]}</td><td>${r[1]}</td></tr>`).join("");
+
+/* ---------------- Frontier simulator ---------------- */
+const SEED = [
+  { n: 1, title: "Add a greeting script", by: [] },
+  { n: 2, title: "Add --name flag", by: [1] },
+  { n: 3, title: "Add farewell script", by: [1] },
+  { n: 4, title: "Document both scripts", by: [2, 3] },
+  { n: 5, title: "Pin the test runner version", by: [] },
+];
+let tk, simLog;
+function simInit() { tk = SEED.map(t => ({ ...t, state: "open" })); simLog = "Oldest first. Press Run a sweep."; drawSim(); }
+const isClosed = n => tk.find(t => t.n === n).state === "closed";
+const blockedBy = t => t.by.filter(b => !isClosed(b));
+function drawSim() {
+  const cap = +$("cap").value, running = tk.filter(t => t.state === "running");
+  $("tk").innerHTML = tk.map(t => {
+    const bl = blockedBy(t);
+    const status = t.state === "closed" ? '<span class="chip ok">closed</span>' : t.state === "running" ? '<button class="btn" data-merge="' + t.n + '">PR merged</button>' : bl.length ? '<span class="chip bad">blocked</span>' : '<span class="chip accent">in Frontier</span>';
+    const sub = t.state === "running" ? "Run in flight" : t.state === "closed" ? "done" : bl.length ? "blocked by " + bl.map(b => "#" + b).join(", ") : "Blocking Edges all closed";
+    return `<div class="tk ${t.state === "closed" ? "closed" : ""}"><span class="num">#${t.n}</span><span>${t.title}<small>${sub}</small></span>${status}</div>`;
+  }).join("");
+  $("slots").innerHTML = Array.from({ length: cap }, (_, i) => running[i] ? `<div class="slot on">#${running[i].n}</div>` : `<div class="slot">free</div>`).join("");
+  $("sim-log").textContent = simLog;
+}
+$("sweep").onclick = () => {
+  const cap = +$("cap").value, room = cap - tk.filter(t => t.state === "running").length;
+  if (room <= 0) { simLog = "Cap is full, so the Frontier is not even listed."; return drawSim(); }
+  const fr = tk.filter(t => t.state === "open" && !blockedBy(t).length).slice(0, room);
+  fr.forEach(t => t.state = "running");
+  simLog = fr.length ? "Claimed " + fr.map(t => "#" + t.n).join(", ") + "." : "Frontier is empty: everything left is blocked.";
+  drawSim();
+};
+$("tk").addEventListener("click", e => { const b = e.target.closest("[data-merge]"); if (!b) return; tk.find(t => t.n === +b.dataset.merge).state = "closed"; simLog = "Ticket #" + b.dataset.merge + " closed. Its slot is free; Tickets it blocked can now start."; drawSim(); });
+$("sim-reset").onclick = simInit; $("cap").onchange = drawSim;
+simInit();
+
+/* ---------------- Protected Paths ---------------- */
+const DEFAULTS = ["factory-contract.yaml", ".github/workflows/", ".github/CODEOWNERS"];
+function globMatch(pat, s) { // Go path.Match: * and ? never cross '/', [..] classes
+  let re = "^";
+  for (let i = 0; i < pat.length; i++) {
+    const c = pat[i];
+    if (c === "*") re += "[^/]*"; else if (c === "?") re += "[^/]";
+    else if (c === "[") { const j = pat.indexOf("]", i + 1); if (j < 0) return false; re += "[" + pat.slice(i + 1, j).replace(/^\^/, "^") + "]"; i = j; }
+    else re += c.replace(/[.+^${}()|\\]/g, "\\$&");
+  }
+  try { return new RegExp(re + "$").test(s); } catch { return false; }
+}
+const norm = p => p.trim().replace(/^\.\//, "").replace(/^\//, "").replace(/\/$/, "");
+function drawVerdict() {
+  const prot = [...DEFAULTS, ...$("extra").value.split(",")].map(norm).filter(Boolean);
+  const paths = $("paths").value.split("\n").map(p => p.trim()).filter(Boolean);
+  $("verdict").innerHTML = paths.map(ch => {
+    const hit = prot.find(p => globMatch(p, ch) || ch === p || ch.startsWith(p + "/"));
+    return hit ? `<div><span class="refuse">✕ ${esc(ch)}</span><span class="why">matches <code>${esc(hit)}</code></span></div>` : `<div><span class="allow">✓ ${esc(ch)}</span><span class="why">allowed</span></div>`;
+  }).join("") + (paths.some(ch => prot.some(p => globMatch(p, ch) || ch === p || ch.startsWith(p + "/")))
+    ? `<p style="font-family:system-ui;font-size:13px;margin:10px 0 0" class="refuse">Nothing is pushed. The Coder is told to remove these changes, or report <code>blocked</code>.</p>`
+    : `<p style="font-family:system-ui;font-size:13px;margin:10px 0 0" class="allow">Accepted: the branch is pushed and a draft PR opened.</p>`);
+}
+$("paths").oninput = drawVerdict; $("extra").oninput = drawVerdict; drawVerdict();
+
+/* ---------------- Tables and lists ---------------- */
+$("hand").innerHTML = `<tr><th>Cause</th><th>Run ends as</th><th>Ticket label</th><th>Comment says</th></tr>` + [
+  ["Coder reports needs_info", "needs-info", "needs-info", "the questions, and how to resume"],
+  ["Coder reports blocked", "handed-off", "ready-for-human", "\"The Coder reported it is blocked.\" + summary"],
+  ["Turn ended with no Run Result", "handed-off", "ready-for-human", "\"Its Turn ended without a valid Run Result.\""],
+  ["Turn ended in an error", "handed-off", "ready-for-human", "the error"],
+  ["Active time over 60 min", "handed-off", "ready-for-human", "\"…passed the Run Limit of 60 minutes… and was cancelled.\""],
+  ["CI failed after 3 CI Rounds", "handed-off", "ready-for-human", "\"Required checks are still failing after 3 CI Rounds: …\""],
+  ["Required checks never reported (30 min)", "handed-off", "ready-for-human", "which checks, and to check their names in the Contract"],
+  ["Session could not start / Contract unusable / repo de-opted", "handed-off", "ready-for-human", "the reason"],
+].map(r => `<tr><td>${r[0]}</td><td><code>${r[1]}</code></td><td><code>${r[2]}</code></td><td>${r[3]}</td></tr>`).join("");
+
+$("live-ok").innerHTML = ["Claim, relabel, Session start, factory tools over MCP", "Draft PR by the GitHub App, CI watched, PR marked ready on green", "S3 Run Artifacts", "Native GitHub dependencies as Blocking Edges", "Three Runs in parallel", "Branch reuse and a merge-conflict follow-up by comment + re-label", "Session deletion, push-JWT verified against the real JWKS"].map(x => `<li>${x}</li>`).join("");
+$("live-no").innerHTML = ["Cancelling a still-working task", "CI Rounds on a real failing check", "needs_info and blocked from a real Coder", "Active-time cancellation", "A dropped callback recovered by polling", "The Session reaper", "Restart recovery"].map(x => `<li>${x}</li>`).join("");
+
+const TK = [
+  ["01", "kagent homelab, S3 Snapshots, signed push", "done"], ["02", "GitHub App, read-only token, sandbox repo", "done"], ["03", "talos-homelab CI gate and CODEOWNERS", "done"],
+  ["04", "Dispatcher skeleton: ports, sweep, claim", "done"], ["05", "submit_changes and report_result", "done"], ["06", "Codex Coder spike in a sandbox", "done"],
+  ["07", "Run Artifacts in S3", "done in code, ticket file stale"], ["08", "Hand-offs", "done"], ["09", "Frontier, blockers, cap, recovery", "done"],
+  ["10", "Factory Contract and Protected Paths", "done"], ["11", "Run Limits and cancellation", "done"], ["12", "CI Rounds, ready on green", "done"],
+  ["13", "Live happy path on the homelab", "done live, ticket file stale"], ["14", "Telemetry and dashboard", "not started"], ["15", "Live smoke test", "not started"],
+  ["16", "talos-homelab image, Contract, Coder", "not started"], ["17", "Pilot go-live", "not started, blocked by 14-16"], ["18", "Continue a conversation with the Coder", "not started, trigger undecided"],
+];
+$("tickets").innerHTML = `<tr><th>#</th><th>Goal</th><th>Status</th></tr>` + TK.map(r => `<tr><td class="mono">${r[0]}</td><td>${r[1]}</td><td><span class="chip ${r[2].startsWith("done") ? "ok" : r[2].startsWith("not") ? "warn" : ""}">${r[2]}</span></td></tr>`).join("");
+$("gaps").innerHTML = [
+  "<b>Stale label after success:</b> a Ticket keeps <code>agent-running</code> once its PR is ready (B1).",
+  "<b>One bad Ticket hides the repo:</b> an open blocker in another repo makes the listing fail for that label (B2).",
+  "<b>Dispatcher's own comments reach the Coder</b> in the first Turn as noise (B4).",
+  "<b>Active time is per Turn</b>, not per Run, so a Run can exceed 60 minutes in total (B15).",
+  "<b>No spend limit:</b> Codex reports no token usage, so cost is bounded only by active time and the provider's cap (B9).",
+  "<b>No auth in front of the kagent UI</b> in phase 1: anyone who can open it can chat with a Coder (C1).",
+].map(x => `<li>${x}</li>`).join("");
+
+$("gloss").innerHTML = [
+  ["Ticket", "One vertical slice of work, small enough for one fresh context window, recorded as an issue."],
+  ["Ready Ticket", "Labelled <code>ready-for-agent</code> with all blockers closed."],
+  ["Blocking Edge", "A declared dependency: this Ticket cannot start until another is closed."],
+  ["Frontier", "The Ready Tickets whose Blocking Edges are all satisfied."],
+  ["Run", "One attempt to execute one Ticket. A Ticket can have several."],
+  ["Turn", "One instruction-and-response exchange within a Run."],
+  ["CI Round", "A Turn whose purpose is fixing failed CI on the Run's PR."],
+  ["Run Limits", "Bounds that end a Run: active time, CI Rounds (spend is not built)."],
+  ["Run Result", "What the Coder reports: done, needs-info or blocked, with a summary."],
+  ["Hand-off", "Giving a Ticket back to a human: needs-info or ready-for-human."],
+  ["Dispatcher", "Watches the tracker, picks from the Frontier, drives Runs, makes every write."],
+  ["Coder", "The agent that implements a Ticket in a sandbox; read-only on the repo."],
+  ["Specialist", "A standalone read-only agent for one external system (not built yet)."],
+  ["Harness", "The runtime hosting a Coder's loop plus its toolchain image."],
+  ["Submission", "The commits a Coder hands over to be pushed. The Coder never pushes."],
+  ["Protected Path", "A path a Submission may not touch, so the factory cannot rewrite itself."],
+  ["Factory Contract", "A repo's opt-in file: checks, required CI, Protected Paths. No Contract, no work."],
+  ["Pilot Repo", "The one repo the factory is measured on first: <code>talos-homelab</code>."],
+  ["Run Artifacts", "The durable audit record: transcript, Submission, Run Result, CI evidence."],
+  ["Snapshot", "A suspended Session kept only so a Run can resume. Disposable."],
+].map(g => `<div class="card"><b>${g[0]}</b><small>${g[1]}</small></div>`).join("");
+
+$("doctable").innerHTML = `<tr><th>Doc</th><th>Read it to learn</th></tr>` + [
+  ["README.md", "What the Factory is, architecture, one Run end to end, Run states, how to make a change"],
+  ["dispatcher.md", "Every condition and decision of the Dispatcher's Go code: sweep, Frontier, claim, recovery, tools, CI Rounds, Contract, configuration"],
+  ["adapters-and-tests.md", "GitHub, kagent, Postgres and S3 adapters, the test fakes, test index"],
+  ["ops-and-findings.md", "Images, manifests, network policy, secrets, debugging a stuck Run, what was verified live, incidents"],
+  ["status-and-roadmap.md", "Tickets 01-18, spec vs code contradictions, known gaps, production-grade work"],
+].map(r => `<tr><td class="mono">${r[0]}</td><td>${r[1]}</td></tr>`).join("");
+
+/* ---------------- Nav scroll-spy ---------------- */
+const links = [...document.querySelectorAll("nav a")];
+const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) links.forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + e.target.id)); }), { rootMargin: "-20% 0px -70% 0px" });
+document.querySelectorAll("section").forEach(s => io.observe(s));
+</script>
+</body>
+</html>

@@ -1,0 +1,349 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Factory</title>
+<style>
+  :root {
+    --bg: #f6f6f4; --surface: #fff; --surface-2: #f0f0ed; --line: #e2e2dd;
+    --text: #1b1b19; --muted: #6c6c66;
+    --accent: #3b5bdb; --ok: #2b8a3e; --warn: #d9730d; --bad: #c92a2a; --idle: #868e96;
+    --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #121214; --surface: #1a1a1d; --surface-2: #232327; --line: #2e2e33;
+      --text: #ececea; --muted: #9a9a94;
+      --accent: #7c93f5; --ok: #51cf66; --warn: #ffa94d; --bad: #ff6b6b; --idle: #868e96;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  code, .mono { font-family: var(--mono); font-size: 12px; }
+  a { color: var(--accent); }
+
+  header { display: flex; align-items: center; gap: 28px; padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--surface); flex-wrap: wrap; }
+  h1 { font-size: 15px; margin: 0; font-weight: 650; letter-spacing: -0.01em; }
+  .stat { display: flex; flex-direction: column; gap: 2px; }
+  .stat small { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+  .slots { display: flex; gap: 4px; align-items: center; }
+  .slot { width: 18px; height: 8px; border-radius: 2px; background: var(--surface-2); border: 1px solid var(--line); }
+  .slot.on { background: var(--accent); border-color: var(--accent); }
+  .slot.ci { background: var(--warn); border-color: var(--warn); }
+  .slots span { margin-left: 6px; font-size: 12px; color: var(--muted); }
+
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 400px; gap: 24px; padding: 24px; max-width: 1320px; margin: 0 auto; align-items: start; }
+  section { margin-bottom: 26px; }
+  h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 8px; font-weight: 600; display: flex; gap: 8px; align-items: center; }
+  h2 .count { background: var(--surface-2); border-radius: 99px; padding: 0 7px; font-size: 11px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .hint { color: var(--muted); font-size: 12px; margin: -2px 0 8px; }
+
+  .repos { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+  .repo { padding: 12px 14px; }
+  .repo b { font-family: var(--mono); font-size: 13px; }
+  .repo dl { margin: 8px 0 0; display: grid; grid-template-columns: 96px 1fr; gap: 3px 8px; font-size: 12px; }
+  .repo dt { color: var(--muted); } .repo dd { margin: 0; }
+
+  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+  .metric { padding: 10px 14px; }
+  .metric small { color: var(--muted); font-size: 11px; display: block; }
+  .metric strong { font-size: 20px; letter-spacing: -0.02em; font-weight: 600; }
+  .metric em { font-style: normal; color: var(--muted); font-size: 12px; }
+
+  .row { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 11px 14px; border: 0; border-bottom: 1px solid var(--line); background: none; width: 100%; text-align: left; }
+  .row:last-child { border-bottom: 0; }
+  .row .num { font-family: var(--mono); color: var(--muted); font-size: 12px; }
+  .row .title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .meta { color: var(--muted); font-size: 12px; margin-top: 1px; }
+  button.row { transition: background-color 120ms ease; }
+  button.row[aria-pressed="true"] { background: var(--surface-2); }
+  @media (hover: hover) and (pointer: fine) { button.row:hover { background: var(--surface-2); } }
+  button.row:active { background: var(--surface-2); }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; padding: 2px 9px; border-radius: 99px; background: var(--surface-2); white-space: nowrap; }
+  .pill i { width: 7px; height: 7px; border-radius: 50%; background: var(--idle); }
+  .pill.claimed i, .pill.implementing i { background: var(--accent); }
+  .pill.awaiting-ci i, .pill.needs-info i, .pill.handed-off i { background: var(--warn); }
+  .pill.succeeded i, .pill.ready i { background: var(--ok); }
+  .pill.blocked i, .pill.refused i { background: var(--bad); }
+  .pill.implementing i { animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .edges { color: var(--bad); font-size: 12px; font-family: var(--mono); }
+
+  aside { position: sticky; top: 24px; max-height: calc(100vh - 48px); overflow: auto; }
+  .detail { padding: 16px; transition: opacity 180ms var(--ease-out), transform 180ms var(--ease-out); }
+  .detail.swap { opacity: 0; transform: translateY(6px); }
+  .detail h3 { margin: 0 0 2px; font-size: 15px; letter-spacing: -0.01em; }
+  .detail h2 { margin-top: 16px; }
+  .detail .sub { color: var(--muted); font-size: 12px; font-family: var(--mono); margin-bottom: 10px; word-break: break-all; }
+  .empty { color: var(--muted); padding: 32px 16px; text-align: center; }
+
+  .steps { display: flex; margin: 14px 0 16px; }
+  .step { flex: 1; font-size: 11px; color: var(--muted); position: relative; padding-top: 14px; }
+  .step::before { content: ""; position: absolute; top: 3px; left: 0; right: 0; height: 2px; background: var(--line); }
+  .step::after { content: ""; position: absolute; top: 0; left: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--line); }
+  .step.done, .step.now { color: var(--text); }
+  .step.done::before, .step.done::after { background: var(--ok); }
+  .step.now::after { background: var(--accent); }
+  .step.now::before { background: linear-gradient(90deg, var(--accent), var(--line)); }
+
+  .meter { margin-bottom: 12px; }
+  .meter .lbl { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px; }
+  .meter .lbl span:last-child { font-family: var(--mono); color: var(--muted); }
+  .bar { height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+  .bar b { display: block; height: 100%; width: 100%; background: var(--accent); transform-origin: left; transform: scaleX(var(--v)); transition: transform 300ms var(--ease-out); }
+  .bar b.hot { background: var(--warn); }
+  .meter small { display: block; color: var(--muted); font-size: 11px; margin-top: 3px; }
+
+  .kv { display: grid; grid-template-columns: 96px 1fr; gap: 6px 10px; font-size: 13px; margin: 12px 0; }
+  .kv dt { color: var(--muted); } .kv dd { margin: 0; word-break: break-word; }
+  .checks, .list { list-style: none; padding: 0; margin: 0; font-size: 13px; }
+  .checks li, .list li { display: flex; gap: 8px; align-items: baseline; padding: 3px 0; }
+  .checks .st { width: 14px; text-align: center; font-weight: 700; }
+  .st.passed { color: var(--ok); } .st.failed { color: var(--bad); } .st.pending { color: var(--warn); }
+  .list code { word-break: break-all; }
+  pre { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; font: 12px/1.5 var(--mono); overflow: auto; margin: 0; max-height: 200px; white-space: pre-wrap; }
+  .callout { background: var(--surface-2); border-radius: 8px; padding: 10px 12px; font-size: 12.5px; margin: 12px 0; }
+  .callout b { display: block; margin-bottom: 2px; }
+  .btn { display: inline-block; border: 1px solid var(--line); background: var(--surface); border-radius: 7px; padding: 6px 12px; text-decoration: none; color: var(--text); font-size: 13px; transition: transform 140ms var(--ease-out), background-color 120ms ease; }
+  .btn:active { transform: scale(0.97); }
+  @media (hover: hover) and (pointer: fine) { .btn:hover { background: var(--surface-2); } }
+  .note { font-size: 12px; color: var(--muted); padding: 0 24px 24px; max-width: 1320px; margin: 0 auto; }
+
+  @media (max-width: 960px) {
+    main { grid-template-columns: 1fr; padding: 16px; }
+    aside { position: static; max-height: none; }
+    header { padding: 12px 16px; gap: 18px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .pill.implementing i { animation: none; }
+    .detail, .detail.swap { transform: none; }
+    .bar b { transition: none; }
+    .btn:active { transform: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Agent Factory</h1>
+  <div class="stat"><small>Runs holding a slot</small><div class="slots" id="slots"></div></div>
+  <div class="stat"><small>Next sweep</small><span id="sweep" class="mono"></span></div>
+  <div class="stat"><small>Frontier</small><span id="s-frontier">–</span></div>
+  <div class="stat"><small>Session retention</small><span>7 days</span></div>
+</header>
+
+<main>
+  <div>
+    <section>
+      <h2>Opted-in repos</h2>
+      <div class="repos" id="repos"></div>
+    </section>
+    <section>
+      <h2>Pilot metrics (ticket 14, mock)</h2>
+      <div class="metrics" id="metrics"></div>
+    </section>
+    <section>
+      <h2>Active Runs <span class="count" id="c-active"></span></h2>
+      <p class="hint">A Run waiting on CI still holds a slot, for at most the CI wait limit. Cap = <code>MAX_CONCURRENT_RUNS</code>.</p>
+      <div class="card" id="active"></div>
+    </section>
+    <section>
+      <h2>Frontier <span class="count" id="c-frontier"></span></h2>
+      <p class="hint">Oldest first. Ready Tickets whose Blocking Edges are closed.</p>
+      <div class="card" id="frontier"></div>
+    </section>
+    <section>
+      <h2>Waiting <span class="count" id="c-blocked"></span></h2>
+      <div class="card" id="blocked"></div>
+    </section>
+    <section>
+      <h2>Finished Runs <span class="count" id="c-done"></span></h2>
+      <div class="card" id="done"></div>
+    </section>
+  </div>
+  <aside><div class="card"><div class="detail" id="detail"></div></div></aside>
+</main>
+<p class="note">Prototype on mock data. The Dispatcher has no read API yet: it serves only <code>/mcp</code>, <code>/push/</code> and <code>/healthz</code>. Shapes follow <code>Run</code>, <code>Ticket</code> and <code>CheckResult</code> in <code>dispatcher/ports.go</code> and the <code>runs</code> table; state names, labels, hand-off wording and the S3 layout come from <code>docs/agent-factory</code> in the kagent repo.</p>
+
+<script>
+// ---- Config, as in dispatcher.DefaultConfig + manifest ----
+const CAP = 3, ACTIVE_MIN = 60, CI_ROUNDS = 3, CI_WAIT_MIN = 30, SWEEP_S = 60, PREFIX = "factory-local/";
+const BUCKET = "rkandru-agent-factory";
+
+const ago = m => m;                 // minutes
+const fmtAgo = m => m < 60 ? `${m}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
+
+const repos = [
+  { name: "rkandru/factory-sandbox", agent: "coder", contract: "valid", required: ["ci-gate"], paths: ["factory-contract.yaml", ".github/workflows/", ".github/CODEOWNERS"], note: "Live since 2026-10-23" },
+  { name: "rkandru/talos-homelab", agent: "coder", contract: "none", required: [], paths: [], note: "Pilot Repo. Not opted in: needs tickets 14, 15, 16 first" },
+];
+
+// type from labels: bug→bugfix, enhancement→feat, documentation→docs, else chore (branch.go)
+const typeOf = l => l.includes("bug") ? "bugfix" : l.includes("enhancement") ? "feat" : l.includes("documentation") ? "docs" : "chore";
+const slugOf = t => { let s = t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""); if (s.length > 40) { s = s.slice(0, 40); const i = s.lastIndexOf("-"); if (i > 20) s = s.slice(0, i); } return s; };
+const branchOf = (n, title, labels) => `${typeOf(labels)}/kagent-${n}${slugOf(title) ? "-" + slugOf(title) : ""}`;
+
+const R = "rkandru/factory-sandbox";
+const runs = [
+  { id: "run-8f2a41c0b7d3", repo: R, ticket: 7, title: "Add --name flag to greet.sh", labels: ["enhancement", "agent-running"], state: "implementing",
+    turnMin: 14, ciRounds: 0, pr: null, checks: [], summary: "", base: "a91c3e2", turns: [["Implementation", "working"]],
+    transcript: "> reading greet.sh\n> drafting --name flag\n> running ./test.sh" },
+  { id: "run-71c0e95a2b18", repo: R, ticket: 6, title: "Bump bats to 1.11", labels: ["chore", "agent-running"], state: "awaiting-ci",
+    turnMin: 0, ciWaitMin: 24, ciRounds: 1, pr: { n: 12, draft: true }, checks: [{ name: "ci-gate", state: "pending" }], base: "a91c3e2",
+    summary: "Bumped bats and re-ran the suite. Fixed the shellcheck failure from CI Round 1.",
+    turns: [["Implementation", "done"], ["CI Round 1", "done"]], artifactsSoFar: ["submissions/sub-3fa1c9d2.bundle", "ci/after-round-1.json"],
+    transcript: "CI Round 1 of 3: required checks failed\n## Failing check: ci-gate\n[earlier output trimmed]\nSC2086: Double quote to prevent globbing\n> fixed, submitted, reported done\nSession suspended to a Snapshot while CI runs." },
+  { id: "run-3be9d6014a5c", repo: R, ticket: 8, title: "Document the farewell script", labels: ["documentation", "agent-running"], state: "claimed",
+    turnMin: 0, ciRounds: 0, pr: null, checks: [], summary: "", base: "a91c3e2", turns: [], transcript: "Ticket relabelled agent-running, pickup comment posted. First Turn not sent yet." },
+  { id: "run-19d4c7e8f3a0", repo: R, ticket: 4, title: "Add farewell.sh", labels: ["enhancement"], state: "succeeded", finishedMin: 300,
+    turnMin: 0, ciRounds: 2, pr: { n: 9, draft: false }, base: "7be02aa",
+    checks: [{ name: "ci-gate", state: "passed" }], summary: "Added farewell.sh with a test. Fixed two shellcheck findings in CI Rounds 1 and 2.",
+    turns: [["Implementation", "done"], ["CI Round 1", "done"], ["CI Round 2", "done"]],
+    artifacts: ["transcript.txt", "result.json", "submissions/sub-b81e07a4.bundle", "ci/after-round-1.json", "ci/after-round-2.json"],
+    sessionDeletedIn: 6.8, note: "Ticket keeps agent-running after success (known gap B1)." },
+  { id: "run-0c77ab12d9e4", repo: R, ticket: 3, title: "Pick a default greeting", labels: ["enhancement"], state: "needs-info", finishedMin: 700,
+    turnMin: 0, ciRounds: 0, pr: null, base: "7be02aa", checks: [],
+    summary: "The Ticket allows either 'Hello' or 'Hi'.", questions: ["Which greeting should be the default?", "Should it be configurable by env var?"],
+    handoff: "Run run-0c77ab12d9e4 needs more information before it can continue.",
+    turns: [["Implementation", "done"]], artifacts: ["transcript.txt", "result.json"], sessionDeletedIn: 6.4,
+    note: "Answer on the Ticket and re-label ready-for-agent: a new Run continues from the same branch. The needs-info label is not removed automatically." },
+  { id: "run-a2e1558c04bd", repo: R, ticket: 5, title: "Lint all scripts in CI", labels: ["chore"], state: "handed-off", finishedMin: 1400,
+    turnMin: 0, ciRounds: 3, pr: { n: 10, draft: true }, base: "7be02aa",
+    checks: [{ name: "ci-gate", state: "failed" }],
+    summary: "Required checks are still failing after 3 CI Rounds: ci-gate.",
+    handoff: "Run run-a2e1558c04bd has stopped and handed this Ticket back. Required checks are still failing after 3 CI Rounds: ci-gate.",
+    turns: [["Implementation", "done"], ["CI Round 1", "done"], ["CI Round 2", "done"], ["CI Round 3", "done"]],
+    artifacts: ["transcript.txt", "result.json", "submissions/sub-0d4417c6.bundle", "ci/after-round-3.json"], sessionDeletedIn: 5.5 },
+];
+runs.forEach(r => { r.branch = branchOf(r.ticket, r.title, r.labels); });
+
+const frontier = [
+  { repo: R, n: 9, title: "Print the date in the greeting", labels: ["enhancement"], age: 190 },
+  { repo: R, n: 10, title: "Fix greet.sh failing on names with spaces", labels: ["bug"], age: 300 },
+];
+const waiting = [
+  { n: 11, title: "Add a README for the scripts", kind: "blocked", by: [7] },
+  { n: 12, title: "Release v0.2", kind: "blocked", by: [7, 9] },
+  { repo: "rkandru/talos-homelab", n: 51, title: "Pin Talos image schematic", kind: "refused", why: "no factory-contract.yaml on the default branch" },
+];
+
+const stats = { merged: "3 of 5", cycle: "41 min", rounds: "1.3", needsInfo: "20%" };
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const ACTIVE = ["claimed", "implementing", "awaiting-ci"];
+const pill = (s, text) => `<span class="pill ${s}"><i></i>${text || s}</span>`;
+const empty = t => `<div class="empty">${t}</div>`;
+let selected = null;
+
+const STEPS = [["claimed", "Claimed"], ["implementing", "Turn"], ["awaiting-ci", "CI"], ["end", "Result"]];
+
+function runRow(r) {
+  const meta = r.state === "awaiting-ci" ? `CI Round ${r.ciRounds}/${CI_ROUNDS} · PR #${r.pr.n} (draft) · waiting on ${esc(r.checks.map(c => c.name).join(", "))}`
+    : r.state === "implementing" ? `Turn ${r.turnMin}/${ACTIVE_MIN} min active · ${r.branch}`
+    : r.state === "claimed" ? `starting · ${r.branch}`
+    : `${r.ciRounds} CI Round${r.ciRounds === 1 ? "" : "s"} · ${fmtAgo(r.finishedMin)} ago`;
+  return `<button class="row" data-run="${r.id}" aria-pressed="${selected === r.id}">
+    <span class="num">#${r.ticket}</span>
+    <span><div class="title">${esc(r.title)}</div><div class="meta">${meta}</div></span>${pill(r.state)}</button>`;
+}
+
+function render() {
+  const active = runs.filter(r => ACTIVE.includes(r.state)), done = runs.filter(r => !ACTIVE.includes(r.state));
+  $("slots").innerHTML = Array.from({ length: CAP }, (_, i) => {
+    const r = active[i]; return `<div class="slot ${r ? (r.state === "awaiting-ci" ? "ci" : "on") : ""}"></div>`;
+  }).join("") + `<span>${active.length}/${CAP}</span>`;
+  $("s-frontier").textContent = frontier.length;
+  $("c-active").textContent = active.length; $("c-frontier").textContent = frontier.length;
+  $("c-blocked").textContent = waiting.length; $("c-done").textContent = done.length;
+
+  $("repos").innerHTML = repos.map(p => `<div class="card repo"><b>${p.name}</b>
+    <dl><dt>Contract</dt><dd>${p.contract === "valid" ? pill("ready", "valid") : pill("refused", "none")}</dd>
+    <dt>Coder</dt><dd>${p.contract === "valid" ? `Agent <code>${p.agent}</code>` : "–"}</dd>
+    <dt>Required checks</dt><dd>${p.required.length ? p.required.map(c => `<code>${c}</code>`).join(", ") : "–"}</dd>
+    <dt>Protected</dt><dd>${p.paths.length ? p.paths.map(x => `<code>${x}</code>`).join(" ") : "–"}</dd>
+    <dt></dt><dd style="color:var(--muted)">${p.note}</dd></dl></div>`).join("");
+
+  $("metrics").innerHTML = [
+    ["Merged unchanged", stats.merged, "target 50%"], ["Label → PR", stats.cycle, "median"],
+    ["CI Rounds / Run", stats.rounds, `limit ${CI_ROUNDS}`], ["Needs-info rate", stats.needsInfo, "of finished Runs"],
+    ["Token spend", "no data", "Codex reports no usage"],
+  ].map(m => `<div class="card metric"><small>${m[0]}</small><strong>${m[1]}</strong> <em>${m[2]}</em></div>`).join("");
+
+  $("active").innerHTML = active.map(runRow).join("") || empty("No Runs in flight.");
+  $("done").innerHTML = done.map(runRow).join("") || empty("Nothing finished yet.");
+  $("frontier").innerHTML = frontier.map(t => `<div class="row"><span class="num">#${t.n}</span>
+    <span><div class="title">${esc(t.title)}</div><div class="meta">${t.repo.split("/")[1]} · ${t.labels.join(", ")} · opened ${fmtAgo(t.age)} ago · would be <code>${branchOf(t.n, t.title, t.labels)}</code></div></span>${pill("ready", "ready-for-agent")}</div>`).join("") || empty("Frontier is empty.");
+  $("blocked").innerHTML = waiting.map(t => `<div class="row"><span class="num">#${t.n}</span>
+    <span><div class="title">${esc(t.title)}</div>
+    <div class="meta ${t.kind === "blocked" ? "edges" : ""}">${t.kind === "blocked" ? "blocked by " + t.by.map(b => "#" + b).join(", ") + " (native GitHub dependencies)" : esc(t.repo.split("/")[1]) + ": the factory will not work on this Ticket: " + esc(t.why)}</div></span>
+    ${pill(t.kind, t.kind === "blocked" ? "blocked" : "not claimable")}</div>`).join("");
+}
+
+const meter = (label, val, max, unit, sub, paused) => {
+  const v = Math.min(val / max, 1), hot = !paused && v >= 0.8;
+  return `<div class="meter"><div class="lbl"><span>${label}</span><span>${paused ? "paused" : `${val}/${max}${unit}`}</span></div>
+    <div class="bar"><b class="${hot ? "hot" : ""}" style="--v:${paused ? 0 : v}"></b></div>${sub ? `<small>${sub}</small>` : ""}</div>`;
+};
+
+function detail(r) {
+  if (!r) return empty("Select a Run to see its Turns, limits and Run Artifacts.");
+  const terminal = !ACTIVE.includes(r.state);
+  const idx = terminal ? 3 : STEPS.findIndex(s => s[0] === r.state);
+  const steps = STEPS.map((s, i) => `<div class="step ${i < idx || (terminal && i === 3) ? "done" : i === idx ? "now" : ""}">${s[1]}</div>`).join("");
+  const issue = `https://github.com/${r.repo}/issues/${r.ticket}`;
+  const s3 = `s3://${BUCKET}/${PREFIX}runs/${r.repo}/${r.ticket}/${r.id}/`;
+  const q = r.questions ? `<ol style="margin:6px 0 0;padding-left:18px">${r.questions.map(x => `<li>${esc(x)}</li>`).join("")}</ol>` : "";
+  return `<h3>#${r.ticket} ${esc(r.title)}</h3>
+    <div class="sub">${r.repo}</div>
+    ${pill(r.state)}
+    <div class="steps">${steps}</div>
+    ${r.state === "implementing" || r.state === "awaiting-ci" ? meter("Active time, this Turn", r.turnMin, ACTIVE_MIN, "m", "Per Turn, not per Run. A CI Round resets it; time awaiting CI never counts.", r.state === "awaiting-ci") : ""}
+    ${r.state === "awaiting-ci" ? meter("Waiting for required checks", r.ciWaitMin, CI_WAIT_MIN, "m", "CI_WAIT_LIMIT. If a check never reports (wrong name in the Contract, workflow did not run) the Ticket goes back as ready-for-human.") : ""}
+    ${meter("CI Rounds", r.ciRounds, CI_ROUNDS, "", "A 4th failure hands the Ticket to a human.")}
+    <dl class="kv">
+      <dt>Run</dt><dd><code>${r.id}</code></dd>
+      <dt>Branch</dt><dd><code>${r.branch}</code></dd>
+      <dt>Base commit</dt><dd><code>${r.base}</code></dd>
+      <dt>Session</dt><dd><code>${r.repo.split("/")[1]}#${r.ticket} ${r.id}</code>${r.sessionDeletedIn ? `<br><span style="color:var(--muted)">deleted by the reaper in ${r.sessionDeletedIn} days; transcript stays in S3</span>` : ""}</dd>
+      <dt>Pull request</dt><dd>${r.pr ? `#${r.pr.n} ${r.pr.draft ? "(draft)" : "(ready for review)"}` : "–"}</dd>
+      <dt>Spend</dt><dd style="color:var(--muted)">no data (Codex reports no usage)</dd>
+    </dl>
+    ${r.turns.length ? `<h2>Turns</h2><ul class="list">${r.turns.map(t => `<li><span class="st ${t[1] === "done" ? "passed" : "pending"}">${t[1] === "done" ? "✓" : "…"}</span>${t[0]}</li>`).join("")}</ul>` : ""}
+    ${r.summary ? `<div class="callout"><b>${r.state === "needs-info" ? "Coder's questions" : r.state === "handed-off" ? "Handed back to a human (ready-for-human)" : "Run Result"}</b>${esc(r.summary)}${q}</div>` : ""}
+    ${r.note ? `<div class="callout"><b>Note</b>${esc(r.note)}</div>` : ""}
+    ${r.checks.length ? `<h2>Required checks on the Submission head</h2><ul class="checks">${r.checks.map(c =>
+      `<li><span class="st ${c.state}">${{ passed: "✓", failed: "✕", pending: "…" }[c.state]}</span>${esc(c.name)}</li>`).join("")}</ul>` : ""}
+    <h2>Run Artifacts</h2>
+    ${(r.artifacts || r.artifactsSoFar) ? `<div class="sub" style="margin:0 0 6px">${s3}</div><ul class="list">${(r.artifacts || r.artifactsSoFar).map(a => `<li><code>${a}</code></li>`).join("")}</ul>
+      ${terminal ? "" : `<div class="sub" style="margin-top:6px">transcript.txt and result.json are written when the Run ends.</div>`}` : `<div class="sub">None yet. Written at each Submission and when the Run ends.</div>`}
+    <h2>Transcript</h2><pre>${esc(r.transcript)}</pre>
+    <div style="margin-top:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      <a class="btn" href="${issue}" target="_blank" rel="noreferrer">Open Ticket on GitHub</a>
+      ${terminal ? "" : `<span style="font-size:12px;color:var(--muted)">To stop this Run, remove <code>agent-running</code> or close the Ticket. The stop is silent.</span>`}
+    </div>`;
+}
+
+function select(id) {
+  selected = id;
+  const el = $("detail");
+  const paint = () => { el.innerHTML = detail(runs.find(r => r.id === id)); el.classList.remove("swap"); };
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) paint();
+  else { el.classList.add("swap"); setTimeout(paint, 90); }
+  render();
+}
+document.addEventListener("click", e => { const row = e.target.closest("[data-run]"); if (row) select(row.dataset.run); });
+
+let left = 42;
+setInterval(() => { left = left <= 0 ? SWEEP_S : left - 1; $("sweep").textContent = `${left}s`; }, 1000);
+$("sweep").textContent = `${left}s`;
+render();
+$("detail").innerHTML = detail(null);
+</script>
+</body>
+</html>
