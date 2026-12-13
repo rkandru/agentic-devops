@@ -10,9 +10,9 @@ Vault takes OpenBao's place behind the same store name (last section).
 | ESO 2.15.0, chart `external-secrets/external-secrets` 2.15.0 | namespace `external-secrets` |
 | Argo CD Applications | talos-homelab `apps/openbao.yaml`, `apps/external-secrets.yaml` |
 | Values, store, Cilium policies, OpenBao policies | `deploy/openbao/`, `deploy/external-secrets/` |
-| Store every `ExternalSecret` names | `ClusterSecretStore/platform-secrets` (usable from namespace `kagent` only) |
+| Store every `ExternalSecret` names | `ClusterSecretStore/platform-secrets` (usable from namespace `kagent` only; elsewhere ESO reports `denied by spec.condition`) |
 | KV v2 mount | `secret/`; paths `platform/...` (DevOps) and `agents/<team>/...` (teams) |
-| Scripts | `scripts/openbao-{tls,init,unseal,configure,snapshot,smoke-test}.sh` |
+| Scripts | `scripts/openbao-{tls,init,unseal,configure,kv-put,snapshot,smoke-test}.sh` |
 | Files only you hold (all mode 600, under `~/.secrets/`) | `openbao-init.json` (5 unseal keys, root token), `openbao-users.json` (team logins), `openbao-ca/` (CA key), `openbao-snapshots/` |
 
 **Rule for every step:** never `cat`, `echo` or paste anything from
@@ -72,11 +72,17 @@ running agents keep working until something needs a new or rotated value).
 kubectl -n openbao exec openbao-0 -- bao status   # Sealed: true
 scripts/openbao-unseal.sh                         # openbao-0: unsealed
 kubectl -n openbao get pod openbao-0              # 1/1 Ready
-kubectl get clustersecretstore platform-secrets   # READY True within ~1 min (ESO re-checks stores)
+kubectl annotate clustersecretstore platform-secrets force-sync=$(date +%s) --overwrite
+kubectl get clustersecretstore platform-secrets   # STATUS Valid, READY True
 ```
 
-If the store stays not-Ready, force a re-check:
-`kubectl annotate clustersecretstore platform-secrets force-sync=$(date +%s) --overwrite`.
+Without the annotation ESO re-checks the store on its own within a few
+minutes; the annotation just makes it immediate.
+
+Tested 2026-12-13: `kubectl delete pod openbao-0` → pod back `0/1`, `Sealed
+true`, store `InvalidProviderConfig`, Argo `Progressing` →
+`scripts/openbao-unseal.sh` → pod `1/1`, store `Valid`, Argo `Healthy`, smoke
+test passes.
 
 Auto-unseal is deliberately not set up: on the homelab the only place to put
 an unseal key would be a Kubernetes Secret next to the data it protects. At
@@ -89,7 +95,7 @@ useless without the unseal keys, so store them apart from `openbao-init.json`.
 
 ```sh
 scripts/openbao-snapshot.sh save          # ~/.secrets/openbao-snapshots/openbao-<UTC>.snap
-scripts/openbao-snapshot.sh restore FILE  # replaces ALL data with the snapshot
+scripts/openbao-snapshot.sh restore FILE  # replaces ALL data with the snapshot (HTTP API; see the script)
 scripts/openbao-unseal.sh                 # if restore left it sealed
 ```
 
@@ -120,6 +126,17 @@ into an initialised, unsealed server. So:
    reads its own pod's, so a new cluster's CA is picked up). Re-running
    `scripts/openbao-configure.sh` is safe and fixes anything that drifted.
 
+## Reading the status
+
+- `kubectl get clustersecretstore platform-secrets`: `CAPABILITIES ReadWrite`
+  is ESO's fixed label for the Vault provider *type*, not what this store may
+  do. OpenBao's `platform-read` policy is what makes ESO read-only (the smoke
+  test proves the 403 on write).
+- `kubectl -n openbao exec openbao-0 -- bao status`: `Sealed`, `HA Mode active`,
+  Raft indexes. Needs no token.
+- `scripts/openbao-smoke-test.sh`: the whole chain with dummy values, about a
+  minute; it cleans up after itself.
+
 ## Writing secrets
 
 - **A team** writes its own keys (e.g. its model key for ticket 10) through the
@@ -128,8 +145,13 @@ into an initialised, unsealed server. So:
   `apiKey`, so: `bao kv put -mount=secret agents/<team>/anthropic apiKey=-` and
   paste the key on stdin.
 - **DevOps** writes `platform/...` (Backstage, Catalog MCP credentials, GitHub
-  Apps) from the UI or CLI with a short-lived token; never with the root token
-  directly.
+  Apps) with `scripts/openbao-kv-put.sh PATH FILE`: FILE is a mode-600 file of
+  `KEY=VALUE` lines that you write yourself (e.g. `~/.secrets/grafana-mcp.env`
+  with `value=Bearer ...` for `platform/mcp/grafana-mcp`; ticket 02's
+  `scripts/catalog-seed-secrets.sh` seeds that one for you). Each property becomes one
+  `property` an ExternalSecret can name. The script uses a 15-minute child of
+  the root token and prints only property names. Never log in with the root
+  token directly.
 
 UI and CLI from your laptop:
 
