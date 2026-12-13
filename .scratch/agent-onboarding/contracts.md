@@ -101,7 +101,11 @@ defaultBudgetCapUsd: 50
 ## Git and GitOps workflow for every ticket
 
 - Integration branch: `feat/agent-onboarding` in **both** `rkandru/agentic-devops` and `rkandru/talos-homelab`. Nothing is merged to `main`; the user reviews the final PRs.
-- While this work is in progress, the Argo CD root app syncs `talos-homelab@feat/agent-onboarding`. New Argo Applications for this work point at `agentic-devops` `targetRevision: feat/agent-onboarding`.
+- The Argo CD root app stays on `talos-homelab@main`. **Do not patch `root` or any existing Application.**
+- For each new Application your ticket adds:
+  1. Commit the manifest to `talos-homelab` `apps/<name>.yaml` on `feat/agent-onboarding`, with `targetRevision: feat/agent-onboarding` for `agentic-devops` sources.
+  2. For live testing, `kubectl apply` that same Application manifest yourself. When the user later merges `talos-homelab`, root adopts it unchanged.
+- Changes to existing Applications or to Argo CD's own values (e.g. turning on ApplicationSet) are user-gated. Commit them to the branch and report them; don't apply them.
 - Work in your own git worktree. Commit small, then `git fetch && git rebase origin/feat/agent-onboarding && git push origin HEAD:feat/agent-onboarding`, retrying on a non-fast-forward. Push after every working increment.
 - Stay inside your ticket's paths. Shared files (`CODEOWNERS`, `GLOSSARY.md`, network policies other tickets own) are edited only by the ticket that owns them.
 - Secrets never enter git, chat or your own context. Scripts write them to `~/.secrets/` (chmod 600) or straight into OpenBao, and never print them.
