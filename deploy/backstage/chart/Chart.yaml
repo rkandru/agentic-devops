@@ -1,0 +1,5 @@
+apiVersion: v2
+name: backstage
+description: Backstage for the agent platform, hardened (non-root, read-only root filesystem, no ServiceAccount token, Cilium default-deny, secrets only from OpenBao/Vault through External Secrets). Runbook docs/runbooks/backstage.md.
+type: application
+version: 0.1.0

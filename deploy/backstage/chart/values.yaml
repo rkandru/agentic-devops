@@ -1,0 +1,108 @@
+# Defaults are the COMPANY shape. The homelab overrides what differs in
+# deploy/backstage/values-homelab.yaml. Runbook: docs/runbooks/backstage.md.
+
+image:
+  repository: ghcr.io/rkandru/backstage-agents
+  # Deployed by digest only (scripts/backstage-image.sh prints it). Required.
+  digest: ""
+  # kubernetes.io/dockerconfigjson Secret made by ExternalSecret `ghcr-pull`
+  # from <secrets.path>/ghcr-pull. Empty: no pull secret (public image or a
+  # node-level registry credential/mirror).
+  pullSecret: ghcr-pull
+
+replicas: 2
+
+# What the browser uses. Also the OIDC redirect base and the HTTPRoute host.
+baseUrl: https://backstage.example.com
+hostname: backstage.example.com
+
+gateway:
+  name: platform
+  namespace: agentgateway-system
+  # The company terminates TLS on the Gateway (an https listener with a
+  # certificate for `hostname`).
+  sectionName: https
+  # Labels of the Gateway's proxy pods: the only ingress Backstage accepts.
+  proxyPodLabels:
+    gateway.networking.k8s.io/gateway-name: platform
+
+oidc:
+  clientId: backstage
+  # In-cluster (or any backend-reachable) discovery URL.
+  metadataUrl: https://sso.example.com/realms/platform/.well-known/openid-configuration
+  # Only for an IdP whose issuer the pods cannot reach (homelab). See
+  # packages/backend/src/modules/auth/splitOidcAuthenticator.ts.
+  backchannelBaseUrl: ""
+
+keycloak:
+  # Admin REST API base for the org provider (users and groups).
+  adminBaseUrl: https://sso.example.com
+  realm: platform
+  # Where the IdP pods run, for the network policy (egress from Backstage and
+  # the ingress rule added in that namespace). Empty namespace: the IdP is
+  # outside the cluster; use egressFQDNs instead.
+  namespace: keycloak
+  podLabels:
+    app.kubernetes.io/name: keycloakx
+  port: 8080
+
+github:
+  org: rkandru
+  # Regex on repository names that GitHub discovery reads.
+  repositoryPattern: "^agentic-devops$"
+  branch: main
+
+argocd:
+  instanceName: in-cluster
+  url: https://argocd-server.argocd.svc.cluster.local
+  namespace: argocd
+  podLabels:
+    app.kubernetes.io/name: argocd-server
+  port: 8080
+  # PEM of a CA to trust for `url` (Argo CD's self-signed certificate on the
+  # homelab). Empty: the system trust store.
+  caCert: ""
+
+permission:
+  adminGroups:
+    - group:default/devops
+
+# OpenBao (homelab) / Vault (company), read through External Secrets.
+secrets:
+  store: platform-secrets
+  path: platform/backstage
+  refreshInterval: 1h
+
+database:
+  # true: the small Postgres StatefulSet below (homelab). false: an external
+  # managed HA Postgres (company) at host/port; the password still comes from
+  # <secrets.path>/postgres property `password`.
+  inCluster: true
+  host: ""
+  port: 5432
+  name: backstage
+  user: backstage
+  # e.g. "require" or "verify-full" for a managed Postgres.
+  sslMode: ""
+
+postgres:
+  image: postgres:18.7-alpine3.25@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
+  storage: 2Gi
+  storageClassName: ""
+  resources:
+    requests: {cpu: 50m, memory: 96Mi}
+    limits: {memory: 256Mi}
+
+resources:
+  requests: {cpu: 100m, memory: 384Mi}
+  limits: {memory: 768Mi}
+# V8 heap cap, below the memory limit.
+nodeMaxOldSpaceMb: 512
+
+# Egress allowed by FQDN (port 443). GitHub API and git for discovery and
+# github:actions:dispatch.
+egressFQDNs:
+  - api.github.com
+  - github.com
+
+logLevel: info

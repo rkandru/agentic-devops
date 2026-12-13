@@ -1,0 +1,8 @@
+# Trivy exceptions for ghcr.io/rkandru/backstage-agents.
+#
+# Rule: a CRITICAL finding fails scripts/backstage-image.sh unless it is
+# listed here with WHY it does not apply or is accepted, WHO triaged it and
+# an expiry (`expired_at`), after which it fails again and must be
+# re-triaged. Prefer fixing (bump the dependency or base image) to listing.
+# Format: https://trivy.dev/latest/docs/configuration/filtering/#trivyignoreyaml
+vulnerabilities: []

@@ -1,0 +1,52 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Backstage (src/backstage): pinned release and plugins. Extended from the repo's root renovate.json. Runbook docs/runbooks/backstage.md 'Upgrading'.",
+  "packageRules": [
+    {
+      "description": "Pin every npm dependency of the Backstage app to an exact version (the lockfile already pins transitive ones).",
+      "matchFileNames": ["src/backstage/**"],
+      "matchManagers": ["npm"],
+      "rangeStrategy": "pin"
+    },
+    {
+      "description": "Backstage core packages move together with the release in backstage.json; upgrade them with `yarn backstage-cli versions:bump` (which also updates backstage.json), not one by one.",
+      "matchFileNames": ["src/backstage/**"],
+      "matchPackageNames": ["@backstage/**"],
+      "groupName": "Backstage release",
+      "enabled": false
+    },
+    {
+      "description": "Community and Roadie plugins: one grouped PR a week, after a 3-day age gate (the same as .yarnrc.yml npmMinimalAgeGate).",
+      "matchFileNames": ["src/backstage/**"],
+      "matchPackageNames": ["@backstage-community/**", "@roadiehq/**"],
+      "groupName": "Backstage plugins",
+      "schedule": ["before 6am on monday"],
+      "minimumReleaseAge": "3 days"
+    },
+    {
+      "description": "Other npm packages of the app: grouped, weekly, age-gated.",
+      "matchFileNames": ["src/backstage/**"],
+      "matchManagers": ["npm"],
+      "excludePackagePatterns": ["^@backstage/", "^@backstage-community/", "^@roadiehq/"],
+      "groupName": "Backstage app dependencies",
+      "schedule": ["before 6am on monday"],
+      "minimumReleaseAge": "3 days"
+    },
+    {
+      "description": "Base images (Dockerfile ARG NODE_IMAGE, the Postgres and Trivy images): keep the digest pinned, update tag and digest.",
+      "matchFileNames": ["src/backstage/Dockerfile", "deploy/backstage/**", "scripts/backstage-image.sh"],
+      "matchDatasources": ["docker"],
+      "pinDigests": true,
+      "groupName": "Backstage images"
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Images pinned as name:tag@sha256 in the chart values and the image script.",
+      "managerFilePatterns": ["/^deploy/backstage/chart/values\\.yaml$/", "/^scripts/backstage-image\\.sh$/"],
+      "matchStrings": ["(?<depName>[a-z0-9./-]+):(?<currentValue>[A-Za-z0-9._-]+)@(?<currentDigest>sha256:[a-f0-9]{64})"],
+      "datasourceTemplate": "docker"
+    }
+  ]
+}

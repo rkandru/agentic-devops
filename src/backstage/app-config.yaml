@@ -1,0 +1,65 @@
+# Base config: local development (`yarn start`) and the defaults the image
+# starts from. Production adds app-config.production.yaml (in the image), the
+# deployment's app-config.deploy.yaml (a ConfigMap from deploy/backstage) and,
+# when their secrets exist, app-config.github-app.yaml / app-config.argocd.yaml
+# (start.sh decides). Runbook: docs/runbooks/backstage.md.
+app:
+  title: Agent Platform
+  baseUrl: http://localhost:3000
+  # Frontend plugins are discovered from packages/app/package.json.
+  packages: all
+  extensions:
+    - page:catalog:
+        config:
+          path: /
+
+organization:
+  name: Agent Platform
+
+backend:
+  baseUrl: http://localhost:7007
+  listen:
+    port: 7007
+  csp:
+    connect-src: ["'self'", 'http:', 'https:']
+  cors:
+    origin: http://localhost:3000
+    methods: [GET, HEAD, PATCH, POST, PUT, DELETE]
+    credentials: true
+  # Local development: `docker run -p 5432:5432 -e POSTGRES_PASSWORD=postgres postgres:18-alpine`.
+  # One database, one schema per plugin: what a managed Postgres at the
+  # company gives a single application user (no CREATEDB needed).
+  database:
+    client: pg
+    pluginDivisionMode: schema
+    connection:
+      host: localhost
+      port: 5432
+      user: postgres
+      password: postgres
+      database: backstage
+
+# No auth provider here. For local development put
+#   auth: {providers: {guest: {}}}
+# in app-config.local.yaml (git-ignored). The guest provider module is not
+# even loaded when NODE_ENV=production (packages/backend/src/index.ts).
+auth:
+  environment: development
+
+scaffolder: {}
+
+catalog:
+  # Nothing may be registered by hand (the permission policy denies location
+  # creation to everyone but DevOps). Templates are NOT in this list: they
+  # load only from an explicit location in this repo with its own
+  # `rules: [{allow: [Template]}]` (ticket 08).
+  rules:
+    - allow: [Component, System, API, Resource, Location, Domain, Group, User]
+  locations: []
+
+permission:
+  enabled: true
+  platform:
+    # Members of these groups may do anything in Backstage (permission/policy.ts).
+    adminGroups:
+      - group:default/devops

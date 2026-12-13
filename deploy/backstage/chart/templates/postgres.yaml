@@ -1,0 +1,107 @@
+{{- if .Values.database.inCluster }}
+# Backstage's own small Postgres (homelab). The company uses a managed HA
+# Postgres instead (database.inCluster: false). Role `backstage` owns database
+# `backstage` and is not a superuser; plugins get one schema each
+# (pluginDivisionMode: schema). The superuser password exists only for
+# break-glass admin and is not given to Backstage.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backstage-postgres-init
+  labels: {{- include "backstage.labels" . | nindent 4 }}
+data:
+  # Runs once, on an empty data directory. The password arrives as an
+  # environment variable, never in this file.
+  10-backstage-role.sh: |
+    #!/bin/sh
+    set -eu
+    psql -v ON_ERROR_STOP=1 --username postgres --dbname postgres \
+      -v pw="$BACKSTAGE_PASSWORD" <<'SQL'
+    CREATE ROLE backstage LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD :'pw';
+    CREATE DATABASE {{ .Values.database.name }} OWNER backstage;
+    REVOKE ALL ON DATABASE {{ .Values.database.name }} FROM PUBLIC;
+    SQL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backstage-postgres
+  labels: {{- include "backstage.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "backstage.pgSelector" . | nindent 4 }}
+  ports:
+    - {name: postgres, port: 5432, targetPort: postgres, protocol: TCP}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: backstage-postgres
+  labels: {{- include "backstage.labels" . | nindent 4 }}
+spec:
+  serviceName: backstage-postgres
+  replicas: 1
+  selector:
+    matchLabels: {{- include "backstage.pgSelector" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "backstage.labels" . | nindent 8 }}
+        {{- include "backstage.pgSelector" . | nindent 8 }}
+    spec:
+      serviceAccountName: backstage-postgres
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70       # postgres in the alpine image
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: postgres
+          image: {{ .Values.postgres.image }}
+          ports:
+            - {name: postgres, containerPort: 5432, protocol: TCP}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          env:
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+            - {name: POSTGRES_USER, value: postgres}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: backstage-postgres-superuser, key: POSTGRES_PASSWORD}}
+            - name: BACKSTAGE_PASSWORD
+              valueFrom: {secretKeyRef: {name: backstage-postgres-superuser, key: BACKSTAGE_PASSWORD}}
+          readinessProbe:
+            exec: {command: [pg_isready, -U, postgres, -h, 127.0.0.1]}
+            periodSeconds: 5
+          livenessProbe:
+            exec: {command: [pg_isready, -U, postgres, -h, 127.0.0.1]}
+            periodSeconds: 20
+            failureThreshold: 6
+          resources: {{- toYaml .Values.postgres.resources | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+            - {name: run, mountPath: /var/run/postgresql}
+            - {name: tmp, mountPath: /tmp}
+            - {name: init, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
+      volumes:
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        - name: init
+          configMap: {name: backstage-postgres-init, defaultMode: 0555}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- if .Values.postgres.storageClassName }}
+        storageClassName: {{ .Values.postgres.storageClassName }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.postgres.storage }}
+{{- end }}

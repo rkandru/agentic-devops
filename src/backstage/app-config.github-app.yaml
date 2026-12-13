@@ -1,0 +1,31 @@
+# Loaded by start.sh only when GITHUB_APP_ID is set, i.e. once the GitHub App
+# `backstage-agents` exists and scripts/backstage-github-app-wizard.sh has put
+# its credentials in OpenBao platform/backstage/github-app. Without it
+# Backstage runs with no GitHub integration and no agent discovery.
+#
+# The App: contents read, actions write, metadata read; installed on
+# agentic-devops only. It cannot push or open pull requests.
+integrations:
+  github:
+    - host: github.com
+      apps:
+        - appId: ${GITHUB_APP_ID}
+          clientId: ${GITHUB_APP_CLIENT_ID}
+          clientSecret: ${GITHUB_APP_CLIENT_SECRET}
+          privateKey: ${GITHUB_APP_PRIVATE_KEY}
+          allowedInstallationOwners:
+            - ${GITHUB_ORG}
+
+catalog:
+  providers:
+    github:
+      agents:
+        organization: ${GITHUB_ORG}
+        # Each agent's generated catalog-info.yaml (ticket 01/08).
+        catalogPath: /agents/*/*/catalog-info.yaml
+        filters:
+          repository: ${GITHUB_REPOSITORY_PATTERN}
+          branch: ${GITHUB_BRANCH}
+        schedule:
+          frequency: {minutes: 10}
+          timeout: {minutes: 3}

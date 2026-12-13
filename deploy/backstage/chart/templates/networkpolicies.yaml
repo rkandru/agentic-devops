@@ -1,0 +1,126 @@
+# Cilium default-deny for namespace {{ .Release.Namespace }}, then exactly the
+# flows Backstage needs. A pod no policy selects has unrestricted traffic, so
+# the first policy selects every pod in the namespace.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: default-deny
+  labels: {{- include "backstage.labels" . | nindent 4 }}
+spec:
+  endpointSelector: {}
+  ingress:
+    - {}
+  egress:
+    - {}
+---
+# Backstage: in only from the platform Gateway's proxy; out only to DNS, the
+# IdP, its Postgres, the Argo CD API and GitHub (by FQDN).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: backstage
+  labels: {{- include "backstage.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels: {{- include "backstage.selector" . | nindent 6 }}
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .Values.gateway.namespace }}
+            {{- toYaml .Values.gateway.proxyPodLabels | nindent 12 }}
+      toPorts:
+        - ports: [{port: "7007", protocol: TCP}]
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+          rules:
+            # Lets Cilium learn the IPs behind the FQDN rules below.
+            dns: [{matchPattern: "*"}]
+    {{- if .Values.keycloak.namespace }}
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .Values.keycloak.namespace }}
+            {{- toYaml .Values.keycloak.podLabels | nindent 12 }}
+      toPorts:
+        - ports: [{port: {{ .Values.keycloak.port | quote }}, protocol: TCP}]
+    {{- end }}
+    {{- if .Values.database.inCluster }}
+    - toEndpoints:
+        - matchLabels: {{- include "backstage.pgSelector" . | nindent 12 }}
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]
+    {{- end }}
+    {{- if .Values.argocd.namespace }}
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .Values.argocd.namespace }}
+            {{- toYaml .Values.argocd.podLabels | nindent 12 }}
+      toPorts:
+        - ports: [{port: {{ .Values.argocd.port | quote }}, protocol: TCP}]
+    {{- end }}
+    - toFQDNs:
+        {{- range .Values.egressFQDNs }}
+        - matchName: {{ . | quote }}
+        {{- end }}
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+{{- if .Values.database.inCluster }}
+---
+# Postgres: in only from Backstage; no egress at all.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: backstage-postgres
+  labels: {{- include "backstage.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels: {{- include "backstage.pgSelector" . | nindent 6 }}
+  ingress:
+    - fromEndpoints:
+        - matchLabels: {{- include "backstage.selector" . | nindent 12 }}
+      toPorts:
+        - ports: [{port: "5432", protocol: TCP}]
+{{- end }}
+---
+# The other ends of the same flows, in the namespaces that own them. Cilium
+# policies add up, so these only ADD the Backstage flows to the policies
+# those namespaces already have (agentgateway-proxy, keycloak).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: gateway-to-backstage
+  namespace: {{ .Values.gateway.namespace }}
+  labels: {{- include "backstage.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels: {{- toYaml .Values.gateway.proxyPodLabels | nindent 6 }}
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .Release.Namespace }}
+            {{- include "backstage.selector" . | nindent 12 }}
+      toPorts:
+        - ports: [{port: "7007", protocol: TCP}]
+{{- if .Values.keycloak.namespace }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: backstage-to-keycloak
+  namespace: {{ .Values.keycloak.namespace }}
+  labels: {{- include "backstage.labels" . | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels: {{- toYaml .Values.keycloak.podLabels | nindent 6 }}
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: {{ .Release.Namespace }}
+            {{- include "backstage.selector" . | nindent 12 }}
+      toPorts:
+        - ports: [{port: {{ .Values.keycloak.port | quote }}, protocol: TCP}]
+{{- end }}

@@ -1,0 +1,169 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: backstage
+  labels: {{- include "backstage.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicas }}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels: {{- include "backstage.selector" . | nindent 6 }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  template:
+    metadata:
+      labels:
+        {{- include "backstage.labels" . | nindent 8 }}
+        {{- include "backstage.selector" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      serviceAccountName: backstage
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- if .Values.image.pullSecret }}
+      imagePullSecrets:
+        - name: {{ .Values.image.pullSecret }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: {{- include "backstage.selector" . | nindent 14 }}
+      terminationGracePeriodSeconds: 30
+      containers:
+        - name: backstage
+          image: "{{ .Values.image.repository }}@{{ required "image.digest is required (deploy by digest)" .Values.image.digest }}"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - {name: http, containerPort: 7007, protocol: TCP}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities: {drop: [ALL]}
+          env:
+            - {name: NODE_OPTIONS, value: "--max-old-space-size={{ .Values.nodeMaxOldSpaceMb }}"}
+            - {name: LOG_LEVEL, value: {{ .Values.logLevel | quote }}}
+            - {name: BACKSTAGE_EXTRA_CONFIG, value: /etc/backstage/app-config.deploy.yaml}
+            - {name: POSTGRES_HOST, value: {{ include "backstage.dbHost" . | quote }}}
+            - {name: POSTGRES_PORT, value: {{ .Values.database.port | quote }}}
+            - {name: POSTGRES_USER, value: {{ .Values.database.user | quote }}}
+            - {name: POSTGRES_DB, value: {{ .Values.database.name | quote }}}
+            {{- if .Values.database.sslMode }}
+            - {name: PGSSLMODE, value: {{ .Values.database.sslMode | quote }}}
+            {{- end }}
+            - {name: OIDC_CLIENT_ID, value: {{ .Values.oidc.clientId | quote }}}
+            - {name: OIDC_METADATA_URL, value: {{ .Values.oidc.metadataUrl | quote }}}
+            - {name: KEYCLOAK_ADMIN_BASE_URL, value: {{ .Values.keycloak.adminBaseUrl | quote }}}
+            - {name: KEYCLOAK_REALM, value: {{ .Values.keycloak.realm | quote }}}
+            - {name: GITHUB_ORG, value: {{ .Values.github.org | quote }}}
+            - {name: GITHUB_REPOSITORY_PATTERN, value: {{ .Values.github.repositoryPattern | quote }}}
+            - {name: GITHUB_BRANCH, value: {{ .Values.github.branch | quote }}}
+            - {name: ARGOCD_INSTANCE_NAME, value: {{ .Values.argocd.instanceName | quote }}}
+            - {name: ARGOCD_URL, value: {{ .Values.argocd.url | quote }}}
+            {{- if .Values.argocd.caCert }}
+            - {name: NODE_EXTRA_CA_CERTS, value: /etc/backstage/argocd-ca/ca.crt}
+            {{- end }}
+            # Secrets (ExternalSecrets in externalsecrets.yaml).
+            - name: AUTH_SESSION_SECRET
+              valueFrom: {secretKeyRef: {name: backstage-auth, key: AUTH_SESSION_SECRET}}
+            - name: OIDC_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: backstage-oidc, key: OIDC_CLIENT_SECRET}}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: backstage-db, key: POSTGRES_PASSWORD}}
+            # Optional: absent until a human creates them (start.sh, runbook).
+            {{- range list "GITHUB_APP_ID" "GITHUB_APP_CLIENT_ID" "GITHUB_APP_CLIENT_SECRET" "GITHUB_APP_PRIVATE_KEY" }}
+            - name: {{ . }}
+              valueFrom: {secretKeyRef: {name: backstage-github-app, key: {{ . }}, optional: true}}
+            {{- end }}
+            - name: ARGOCD_TOKEN
+              valueFrom: {secretKeyRef: {name: backstage-argocd, key: ARGOCD_TOKEN, optional: true}}
+          startupProbe:
+            httpGet: {path: /.backstage/health/v1/liveness, port: http}
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: {path: /.backstage/health/v1/liveness, port: http}
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 4
+          readinessProbe:
+            httpGet: {path: /.backstage/health/v1/readiness, port: http}
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          lifecycle:
+            # Let the Gateway and kube-proxy stop sending traffic before the
+            # process starts shutting down (zero-downtime rollouts and evictions).
+            preStop:
+              sleep: {seconds: 10}
+          resources: {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: app-config, mountPath: /etc/backstage/app-config.deploy.yaml, subPath: app-config.deploy.yaml, readOnly: true}
+            {{- if .Values.argocd.caCert }}
+            - {name: argocd-ca, mountPath: /etc/backstage/argocd-ca, readOnly: true}
+            {{- end }}
+      volumes:
+        # The only writable path: scaffolder workspaces and Node's temp files.
+        - name: tmp
+          emptyDir: {sizeLimit: 1Gi}
+        - name: app-config
+          configMap: {name: backstage-app-config}
+        {{- if .Values.argocd.caCert }}
+        - name: argocd-ca
+          configMap: {name: backstage-argocd-ca}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: backstage
+  labels: {{- include "backstage.labels" . | nindent 4 }}
+spec:
+  selector: {{- include "backstage.selector" . | nindent 4 }}
+  ports:
+    - {name: http, port: 7007, targetPort: http, protocol: TCP}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: backstage
+  labels: {{- include "backstage.labels" . | nindent 4 }}
+spec:
+  {{- if gt (int .Values.replicas) 1 }}
+  minAvailable: 1
+  {{- else }}
+  # One replica: allow the eviction (a drain must not hang), accept the gap.
+  maxUnavailable: 1
+  {{- end }}
+  selector:
+    matchLabels: {{- include "backstage.selector" . | nindent 6 }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: backstage
+  labels: {{- include "backstage.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ .Values.gateway.name }}
+      namespace: {{ .Values.gateway.namespace }}
+      sectionName: {{ .Values.gateway.sectionName }}
+  hostnames:
+    - {{ .Values.hostname | quote }}
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /}
+      backendRefs:
+        - name: backstage
+          port: 7007

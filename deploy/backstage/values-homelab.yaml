@@ -1,0 +1,57 @@
+# Homelab overrides (talos-homelab apps/backstage.yaml). Everything else is
+# the company default in chart/values.yaml.
+image:
+  digest: sha256:REPLACE_ME
+
+# 2 replicas fit on the homelab worker (see docs/runbooks/backstage.md
+# "Resources"); the control-plane node is tainted, so both land on one node
+# and topology spread is best-effort.
+replicas: 2
+
+# No ingress and no TLS on the homelab: a port-forward to the platform
+# Gateway's plain-HTTP listener. Browsers resolve *.localhost to loopback.
+baseUrl: http://backstage.localhost:7007
+hostname: backstage.localhost
+gateway:
+  sectionName: http
+
+# Keycloak's issuer is http://localhost:8081 (a port-forward for browsers);
+# the pods reach it by Service DNS.
+oidc:
+  metadataUrl: http://keycloak-keycloakx-http.keycloak.svc.cluster.local/realms/platform/.well-known/openid-configuration
+  backchannelBaseUrl: http://keycloak-keycloakx-http.keycloak.svc.cluster.local
+keycloak:
+  adminBaseUrl: http://keycloak-keycloakx-http.keycloak.svc.cluster.local
+
+github:
+  # Agents live on the integration branch until it merges.
+  branch: feat/agent-onboarding
+
+argocd:
+  instanceName: homelab
+  url: https://argocd-server.argocd.svc.cluster.local
+  # Argo CD's own self-signed certificate (public; SANs include the Service
+  # name; expires 2027-07-09). Re-copy it if Argo CD regenerates it:
+  #   echo | openssl s_client -connect <port-forward> | openssl x509
+  caCert: |
+    -----BEGIN CERTIFICATE-----
+    MIIDYjCCAkqgAwIBAgIQXMpWTHX0+Vc0VENb9Bs/bTANBgkqhkiG9w0BAQsFADAS
+    MRAwDgYDVQQKEwdBcmdvIENEMB4XDTI2MDcwOTE0NTk0MFoXDTI3MDcwOTE0NTk0
+    MFowEjEQMA4GA1UEChMHQXJnbyBDRDCCASIwDQYJKoZIhvcNAQEBBQADggEPADCC
+    AQoCggEBALVmeev+9Ob3B0BPSvgHGUWBCrPZyet2mPrqdRD14Rs68IkdF8f64YSH
+    hanD2tO2WYPq2eCx3/rMiedRoGRlyphfCgv2zKYTKCYfbtih1mFpR8FSuXiQfW2I
+    +Y//4jUZHwZRJzwATjf1t32N00TNIQYJ0u+Ai92H7Hkcr9lEuN70Dw34GwqoqSYL
+    g3GJIMotyuJHno/ddShCYrZhnfxPuOmbvSQULPx3UbNYboybgSD857/U/QkCouXG
+    YLma736N1faP+nG6tYMGNwGiAPbFrOpRXbxVnp1z6tUYdwetLbSH1Tm6k2ikmpET
+    rNqA0KjSiuGTB8GzwO1q+zX9hd/WFS8CAwEAAaOBszCBsDAOBgNVHQ8BAf8EBAMC
+    BaAwEwYDVR0lBAwwCgYIKwYBBQUHAwEwDAYDVR0TAQH/BAIwADB7BgNVHREEdDBy
+    gglsb2NhbGhvc3SCDWFyZ29jZC1zZXJ2ZXKCFGFyZ29jZC1zZXJ2ZXIuYXJnb2Nk
+    ghhhcmdvY2Qtc2VydmVyLmFyZ29jZC5zdmOCJmFyZ29jZC1zZXJ2ZXIuYXJnb2Nk
+    LnN2Yy5jbHVzdGVyLmxvY2FsMA0GCSqGSIb3DQEBCwUAA4IBAQCQmXAFhQA7Ln44
+    Dp5ybsuKFncV1zUIAkYAlEsYPUDJD8cNlPsRXmxCbURqwZ3KwgDtGB4EEsGeGAMi
+    fhPzDI783oB7AGymMc5cBL0kwSQntBeSBobsyJpl4uc2dyn8faVxRURJie1/YDse
+    /d6QDl1q/ylPIDoN7ehH0e59j8NdweVifVYiIoYrpdgCPWm7nCbJdfJ9uIO5qsE8
+    7F8ms6prQBWN3yUWXQ51dt0lt2vI6eg8rI46qoVbN45MsPw+IryNuer1aMJXM8N1
+    mm9vqIzk69HHFjksu5MRzS9tdkj6D/07HDR+wcVo0Gxc2aQvzU3VXlyvfvQEPtAg
+    1Aqy2CuB
+    -----END CERTIFICATE-----

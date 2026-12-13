@@ -1,0 +1,43 @@
+# Per-environment, non-secret config (start.sh adds it with --config).
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backstage-app-config
+  labels: {{- include "backstage.labels" . | nindent 4 }}
+data:
+  app-config.deploy.yaml: |
+    app:
+      baseUrl: {{ .Values.baseUrl }}
+    backend:
+      baseUrl: {{ .Values.baseUrl }}
+      listen: ':7007'
+      cors:
+        origin: {{ .Values.baseUrl }}
+        methods: [GET, HEAD, PATCH, POST, PUT, DELETE]
+        credentials: true
+      {{- if .Values.database.sslMode }}
+      database:
+        connection:
+          ssl:
+            rejectUnauthorized: {{ ne .Values.database.sslMode "require" }}
+      {{- end }}
+    auth:
+      providers:
+        oidc:
+          production:
+            {{- if .Values.oidc.backchannelBaseUrl }}
+            backchannelBaseUrl: {{ .Values.oidc.backchannelBaseUrl }}
+            {{- end }}
+    permission:
+      platform:
+        adminGroups: {{- toYaml .Values.permission.adminGroups | nindent 10 }}
+{{- if .Values.argocd.caCert }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: backstage-argocd-ca
+  labels: {{- include "backstage.labels" . | nindent 4 }}
+data:
+  ca.crt: {{- .Values.argocd.caCert | toYaml | indent 2 }}
+{{- end }}

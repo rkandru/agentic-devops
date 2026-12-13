@@ -1,0 +1,63 @@
+# Production settings that are the same everywhere (homelab and company).
+# What differs per environment (URLs, hostnames, realm, Argo CD address)
+# comes from app-config.deploy.yaml, rendered by deploy/backstage/chart.
+# Secrets are only ever environment variables filled from OpenBao/Vault by
+# External Secrets; none is written here.
+backend:
+  # The browser talks only to this origin.
+  csp:
+    connect-src: ["'self'"]
+    upgrade-insecure-requests: false   # the homelab gateway listener is plain HTTP
+  database:
+    client: pg
+    pluginDivisionMode: schema
+    connection:
+      host: ${POSTGRES_HOST}
+      port: ${POSTGRES_PORT}
+      user: ${POSTGRES_USER}
+      password: ${POSTGRES_PASSWORD}
+      database: ${POSTGRES_DB}
+
+auth:
+  environment: production
+  session:
+    secret: ${AUTH_SESSION_SECRET}
+  providers:
+    oidc:
+      production:
+        clientId: ${OIDC_CLIENT_ID}
+        clientSecret: ${OIDC_CLIENT_SECRET}
+        metadataUrl: ${OIDC_METADATA_URL}
+        prompt: auto
+        signIn:
+          resolvers:
+            # The IdP username must be a User entity in the catalog; nobody
+            # else signs in (no dangerouslyAllowSignInWithoutUserInCatalog).
+            - resolver: preferredUsernameMatchingUserEntityName
+
+catalog:
+  providers:
+    # Users and groups. Uses the same confidential client as login; its
+    # service account may only view/query users and groups.
+    keycloakOrg:
+      default:
+        baseUrl: ${KEYCLOAK_ADMIN_BASE_URL}
+        realm: ${KEYCLOAK_REALM}
+        loginRealm: ${KEYCLOAK_REALM}
+        clientId: ${OIDC_CLIENT_ID}
+        clientSecret: ${OIDC_CLIENT_SECRET}
+        schedule:
+          frequency: {minutes: 15}
+          timeout: {minutes: 5}
+          initialDelay: {seconds: 15}
+
+# Read-only Argo CD (modules/argocd/readOnly.ts). Until the Argo CD account
+# `backstage` exists and its token is in OpenBao, ARGOCD_TOKEN is unset and
+# the Argo CD tab shows an error instead of data.
+argocd:
+  appLocatorMethods:
+    - type: config
+      instances:
+        - name: ${ARGOCD_INSTANCE_NAME}
+          url: ${ARGOCD_URL}
+          token: ${ARGOCD_TOKEN}
