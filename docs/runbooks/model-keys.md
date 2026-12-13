@@ -186,6 +186,28 @@ counting matches, never printing values. Everywhere it was 0:
 - kagent's database (`pg_dumpall`): neither the key nor the placeholder
 - the session's error: Anthropic's `401 ... "invalid x-api-key"` names no key
 
+## The demo/byok example (removed)
+
+`agents/demo/byok` (team `demo`, `provider: anthropic`, `name: claude-sonnet-4-5`,
+`keyRef: agents/demo/byok-anthropic`) was deployed on 2026-12-13 through a
+hand-applied Application `agent-demo-byok`, exactly as the ApplicationSet
+template renders it, and ran the checks above with fake keys. A session's
+first call reached `https://api.anthropic.com/v1/messages` and got
+`401 ... "invalid x-api-key"`. The platform default is OpenAI, so this proves
+the team's key was used.
+
+It was then removed: the folder, the Application (its resources finalizer
+deleted the Agent, ConfigMap, ModelConfig and ExternalSecret, and the Secret
+went with the ExternalSecret) and the OpenBao entry (`agent-key-delete.sh demo
+byok-anthropic`). An agent whose key can never work would only fail sessions
+and show up in Backstage. The rendered shape stays covered by the chart golden
+`src/agentspec/testdata/golden/key-ref.yaml`.
+
+To try it with a real key: restore the folder with
+`git checkout 5a70b81 -- agents/demo/byok`, run
+`scripts/agent-key-put.sh demo byok-anthropic`, then merge (or hand-apply the
+Application as in `docs/runbooks/agents-argocd.md`).
+
 ## Troubleshooting
 
 | Symptom | Cause | Fix |
