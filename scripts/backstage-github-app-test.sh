@@ -43,7 +43,7 @@ gh_api() {
   local tok="$1" method="$2" path="$3" data="${4:-}"
   { printf 'header = "Authorization: Bearer %s"\n' "${tok}"
     printf 'header = "Accept: application/vnd.github+json"\n'
-    [ -n "${data}" ] && printf 'data = "%s"\n' "$(printf '%s' "${data}" | sed 's/"/\\"/g')"
+    if [ -n "${data}" ]; then printf 'data = "%s"\n' "$(printf '%s' "${data}" | sed 's/"/\\"/g')"; fi
   } | curl -s -o "${BODY_FILE}" -w '%{http_code}' -X "${method}" -K - "${API}${path}"
 }
 fail=0
