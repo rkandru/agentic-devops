@@ -1,0 +1,27 @@
+# Agents call MCP servers from inside Substrate sandboxes. That traffic leaves
+# through Substrate's egress proxy (atenet-egress in ate-system), not from a
+# kagent pod, so a server's own policy that admits only `kagent` (enough for
+# the controller's tool discovery) drops every real tool call: the agent sees
+# "Service Unavailable" after a connect timeout.
+#
+# One rule per in-cluster Catalog MCP server. Cilium unions allow rules, so
+# this adds to the server's own policy without editing it. A new in-cluster
+# server needs a rule here (catalog/README.md, "Add an MCP server").
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: catalog-grafana-mcp-from-sandboxes
+  namespace: agentic
+  labels:
+    {{- include "agent-catalog.labels" "mcp" | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: grafana-mcp
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: ate-system
+            app: atenet-egress
+      toPorts:
+        - ports: [{port: "8000", protocol: TCP}]
