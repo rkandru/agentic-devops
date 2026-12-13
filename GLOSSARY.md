@@ -91,3 +91,21 @@ _Avoid_: Logs, outputs
 **Snapshot**:
 The suspended state of a Run's sandbox, kept only so a Run can resume; unlike Run Artifacts it is disposable.
 _Avoid_: Backup, checkpoint, artifact
+
+## Agent Onboarding
+
+**Agent Spec**:
+The platform-owned file (`agents/<team>/<agent>/agent.yaml`) in which a developer describes one agent: runtime, model, prompt, skills, allowed tools, external services and limits. The only file a developer writes to onboard an agent.
+_Avoid_: Agent manifest, agent CRD, agent config
+
+**Catalog**:
+The DevOps-curated set of MCP servers (each tool tagged read or write), external services, runtimes and approved skill sources that an Agent Spec may refer to by name.
+_Avoid_: Marketplace, registry, toolbox
+
+**Risk Tier**:
+The CI verdict on an agent pull request: `low-risk` (auto-merges) or `needs-platform-review` (needs a DevOps approval).
+_Avoid_: Risk score, approval level
+
+**Agent PR Workflow**:
+The repo workflow that is the only automated writer of `agents/**`. Every front door (Backstage, the builder agent) dispatches it to create, update or delete an Agent Spec through a pull request.
+_Avoid_: Scaffolder, PR bot
