@@ -4,7 +4,7 @@ metadata:
   name: byok
   team: demo
 spec:
-  description: Bring-your-own model key example; runs on the demo team's own Anthropic key
+  description: Bring-your-own model key example; runs on the demo team's own Anthropic key (CI log check)
   runtime: kagent
   prompt: prompt.md
   model:
