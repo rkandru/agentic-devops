@@ -1,7 +1,7 @@
 # Homelab overrides (talos-homelab apps/backstage.yaml). Everything else is
 # the company default in chart/values.yaml.
 image:
-  digest: sha256:REPLACE_ME
+  digest: sha256:e1c01be2070d76588469fdd0bed595876c19274146d580ce63ce093e185b184f   # 1.57.0-e19b755
 
 # 2 replicas fit on the homelab worker (see docs/runbooks/backstage.md
 # "Resources"); the control-plane node is tainted, so both land on one node
