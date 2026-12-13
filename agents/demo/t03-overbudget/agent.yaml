@@ -11,4 +11,4 @@ spec:
     - server: grafana-mcp
       allow: [list_datasources]
   limits:
-    monthlyBudgetUsd: 500
+    monthlyBudgetUsd: 75
