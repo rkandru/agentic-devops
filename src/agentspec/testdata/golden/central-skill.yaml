@@ -39,10 +39,10 @@ spec:
       skills:
         - name: diagnosing-bugs
           source:
-            git:
-              url: "https://github.com/rkandru/agentic-devops"
-              commit: "a544af123662c61ae0664b4d41457639d24ed7f1"
-            path: "skills/diagnosing-bugs"
+            oci: "ghcr.io/rkandru/agent-skills/diagnosing-bugs@sha256:f5775dd28b9b0af0e8c99b72f08c72f12e64ebd88753ddb29196ea72adad36b1"
         - name: triage
           source:
-            oci: "ghcr.io/rkandru/skills/triage@sha256:3333333333333333333333333333333333333333333333333333333333333333"
+            git:
+              url: "https://github.com/rkandru/agentic-devops"
+              commit: "9b1d2e7c4f6a8b0c1d3e5f7a9b2c4d6e8f0a1b3c"
+            path: "skills/triage"

@@ -41,10 +41,7 @@ spec:
       skills:
         - name: diagnosing-bugs
           source:
-            git:
-              url: "https://github.com/rkandru/agentic-devops"
-              commit: "6cd8d9c318182ea01857331f7cee7bc8b0740384"
-            path: "skills/diagnosing-bugs"
+            oci: "ghcr.io/rkandru/agent-skills/diagnosing-bugs@sha256:3333333333333333333333333333333333333333333333333333333333333333"
         - name: jenkins
           source:
             git:

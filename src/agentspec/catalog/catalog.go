@@ -74,7 +74,9 @@ type Runtime struct {
 	} `yaml:"spec"`
 }
 
-// SkillVersion is one central skill version: commit+path in Repo, or an OCI artifact.
+// SkillVersion is one central skill version: a digest-pinned OCI image (Commit
+// is then the tagged commit it was built from, provenance only), or Commit+Path
+// in SkillIndex.Repo.
 type SkillVersion struct {
 	Commit string `yaml:"commit"`
 	Path   string `yaml:"path"`
@@ -172,9 +174,10 @@ var (
 	ociDigest = regexp.MustCompile(`^[^\s@]+@sha256:[0-9a-f]{64}$`)
 )
 
-// loadSkillIndex reads catalog/skills.yaml. Each version is a quoted 40-character
-// commit (with a path) or a digest-pinned OCI reference: the chart renders
-// these as-is, and Helm would turn an unquoted all-digit SHA into a float.
+// loadSkillIndex reads catalog/skills.yaml. Each version is a digest-pinned OCI
+// image (what the Agent loads; its commit, if any, is provenance only) or a
+// quoted 40-character commit in repo. Helm would turn an unquoted all-digit
+// SHA into a float, so commits must be strings.
 func loadSkillIndex(path string, into *SkillIndex) error {
 	if err := loadFile(path, "SkillIndex", into); err != nil {
 		return err
@@ -189,20 +192,20 @@ func loadSkillIndex(path string, into *SkillIndex) error {
 		for version, entry := range versions {
 			commit, hasCommit := entry["commit"]
 			oci, hasOCI := entry["oci"]
-			switch {
-			case hasCommit == hasOCI:
-				return fmt.Errorf("%s: %s %s: set exactly one of commit or oci", path, name, version)
-			case hasCommit:
+			if !hasCommit && !hasOCI {
+				return fmt.Errorf("%s: %s %s: set oci (and optionally its provenance commit) or commit", path, name, version)
+			}
+			if hasCommit {
 				if s, ok := commit.(string); !ok || !sha40.MatchString(s) {
 					return fmt.Errorf("%s: %s %s: commit must be a quoted 40-character SHA, got %v", path, name, version, commit)
 				}
-				if into.Repo == "" {
-					return fmt.Errorf("%s: repo is required for commit entries", path)
-				}
-			case hasOCI:
+			}
+			if hasOCI {
 				if s, ok := oci.(string); !ok || !ociDigest.MatchString(s) {
 					return fmt.Errorf("%s: %s %s: oci must be pinned by digest (<ref>@sha256:<64 hex>), got %v", path, name, version, oci)
 				}
+			} else if into.Repo == "" {
+				return fmt.Errorf("%s: repo is required for commit entries", path)
 			}
 		}
 	}

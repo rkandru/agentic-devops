@@ -172,7 +172,7 @@ func TestChartRefusesBadInput(t *testing.T) {
 		{"foreign keyRef", []string{"--set", "spec.model.provider=openai", "--set", "spec.model.name=x", "--set", "spec.model.keyRef=agents/platform/k"}, "must be under agents/demo/"},
 		{"unknown provider", []string{"--set", "spec.model.provider=acme", "--set", "spec.model.name=x", "--set", "spec.model.keyRef=agents/demo/k"}, `model.provider "acme" is not one of`},
 		{"unknown central skill", []string{"--set", "spec.skills[0].central.name=nope", "--set", "spec.skills[0].central.version=v1.0"}, "central skill nope v1.0 is not in catalog/skills.yaml"},
-		{"unquoted SHA in skills.yaml", []string{"--set", "spec.skills[0].central.name=diagnosing-bugs", "--set", "spec.skills[0].central.version=v1.0", "--set", "skills.diagnosing-bugs.v1\\.0.commit=1234"}, "commit must be a quoted 40-character SHA"},
+		{"unquoted SHA in skills.yaml", []string{"--set", "spec.skills[0].central.name=triage", "--set", "spec.skills[0].central.version=v1.0", "--set", "skills.triage.v1\\.0.commit=1234"}, "commit must be a quoted 40-character SHA"},
 		{"empty prompt", []string{"--set-file", "promptText=" + os.DevNull}, "promptText is required"},
 		{"no runtime", []string{"--set", "spec.runtime=null"}, "spec.runtime is required"},
 	} {

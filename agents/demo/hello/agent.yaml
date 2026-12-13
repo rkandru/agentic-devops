@@ -1,0 +1,13 @@
+apiVersion: platform.agentic/v1
+kind: Agent
+metadata:
+  name: hello
+  team: demo
+spec:
+  description: Fixture agent for ticket 01's Argo CD path check; says hello on the default model
+  runtime: kagent
+  prompt: prompt.md
+  limits:
+    monthlyBudgetUsd: 5
+  smoke:
+    prompt: Say hello in one short sentence.

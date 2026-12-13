@@ -24,10 +24,10 @@ func TestLoadFixtureCatalog(t *testing.T) {
 	if !c.Runtimes["byo"].Spec.RequiresReview || c.Runtimes["kagent"].Spec.RequiresReview {
 		t.Error("only byo requires review")
 	}
-	if v := c.Skills.Skills["diagnosing-bugs"]["v1.2"]; v.Commit == "" || v.Path != "skills/diagnosing-bugs" {
+	if v := c.Skills.Skills["diagnosing-bugs"]["v1.2"]; v.Commit == "" || !strings.HasPrefix(v.OCI, "ghcr.io/") {
 		t.Errorf("diagnosing-bugs v1.2 = %+v", v)
 	}
-	if v := c.Skills.Skills["triage"]["v1.0"]; !strings.HasPrefix(v.OCI, "ghcr.io/") {
+	if v := c.Skills.Skills["triage"]["v1.0"]; v.Commit == "" || v.Path != "skills/triage" || v.OCI != "" {
 		t.Errorf("triage v1.0 = %+v", v)
 	}
 	if _, ok := c.SkillSource("https://github.com/org/skills.git"); !ok {
@@ -50,8 +50,10 @@ func TestLoadRejectsABrokenCatalog(t *testing.T) {
 			"apiVersion: v1\nkind: Policy\n", "want apiVersion platform.agentic/v1 kind Policy"},
 		{"skill commit not a SHA", "skills.yaml",
 			"apiVersion: platform.agentic/v1\nkind: SkillIndex\nrepo: https://x\nskills: {a: {v1.0: {commit: main, path: a}}}\n", "a v1.0: commit must be a quoted 40-character SHA"},
-		{"skill with commit and oci", "skills.yaml",
-			"apiVersion: platform.agentic/v1\nkind: SkillIndex\nrepo: https://x\nskills: {a: {v1.0: {commit: 2cfb071471b3677fb3a58693c9872b8c4a16f9ba, oci: x}}}\n", "a v1.0: set exactly one of commit or oci"},
+		{"skill with neither commit nor oci", "skills.yaml",
+			"apiVersion: platform.agentic/v1\nkind: SkillIndex\nrepo: https://x\nskills: {a: {v1.0: {path: a}}}\n", "a v1.0: set oci (and optionally its provenance commit) or commit"},
+		{"oci not pinned by digest", "skills.yaml",
+			"apiVersion: platform.agentic/v1\nkind: SkillIndex\nrepo: https://x\nskills: {a: {v1.0: {oci: ghcr.io/x/a:latest, commit: 2cfb071471b3677fb3a58693c9872b8c4a16f9ba}}}\n", "oci must be pinned by digest"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := copyCatalog(t)

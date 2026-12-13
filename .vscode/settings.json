@@ -1,0 +1,8 @@
+{
+  "yaml.schemas": {
+    "./schemas/agent-spec.schema.json": [
+      "agents/**/agent.yaml",
+      "src/agentspec/testdata/agents/**/agent.yaml"
+    ]
+  }
+}
