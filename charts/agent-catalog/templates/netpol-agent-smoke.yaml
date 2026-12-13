@@ -1,0 +1,42 @@
+# Egress of the agents' smoke Jobs (charts/kagent-agent smoke-job.yaml, pod
+# label platform.agentic/component=agent-smoke), and nothing else:
+#   - the API server, to read the Agent;
+#   - kagent's controller on 8083: A2A (/agents/<ns>/<name>) and the gRPC
+#     SessionService (create and delete the smoke Session);
+#   - DNS, and api.github.com:443 to comment on the pull request.
+# No ingress: the Job serves nothing.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: agent-smoke
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-catalog.labels" "agent-smoke" | nindent 4 }}
+spec:
+  endpointSelector:
+    matchLabels:
+      platform.agentic/component: agent-smoke
+  enableDefaultDeny:
+    ingress: true
+    egress: true
+  egress:
+    - toEntities: [kube-apiserver]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kagent
+            app.kubernetes.io/name: kagent
+            app.kubernetes.io/component: controller
+      toPorts:
+        - ports: [{port: "8083", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+          rules:
+            dns: [{matchPattern: "*"}]
+    - toFQDNs:
+        - matchName: {{ .Values.agentSmoke.githubAPIHost }}
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]

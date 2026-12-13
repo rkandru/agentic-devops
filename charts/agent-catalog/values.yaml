@@ -20,3 +20,15 @@ externalSecrets:
 
 mcp:
   timeout: 30s
+
+# The post-sync smoke check of every agent (charts/kagent-agent smoke Jobs).
+# The Jobs run as this ServiceAccount, which may only read Agents; the agents
+# AppProject lets an agent's chart render no RBAC of its own.
+agentSmoke:
+  serviceAccount: agent-smoke
+  # OpenBao/Vault path of the GitHub credential used to comment on pull
+  # requests: property `token` (fine-grained PAT), or `appId` + `privateKey`
+  # (GitHub App). scripts/agent-smoke-github-credential.sh writes it.
+  githubSecretPath: platform/agent-smoke/github
+  githubRefreshInterval: 1h
+  githubAPIHost: api.github.com

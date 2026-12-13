@@ -1,0 +1,70 @@
+{{- /*
+Identity of the agents' post-sync smoke check (charts/kagent-agent,
+templates/smoke-job.yaml). It is DevOps-owned and lives here because the agents
+AppProject refuses RBAC from an agent's own Application.
+
+The Job may read Agents and nothing else in the cluster. Its only other power
+is the GitHub credential below, which can comment on pull requests.
+*/ -}}
+{{- $sa := .Values.agentSmoke.serviceAccount -}}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ $sa }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-catalog.labels" "agent-smoke" | nindent 4 }}
+# Mounted only where a pod asks for it (the smoke Jobs do).
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ $sa }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-catalog.labels" "agent-smoke" | nindent 4 }}
+rules:
+  - apiGroups: [api.kagent.dev]
+    resources: [agents]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ $sa }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-catalog.labels" "agent-smoke" | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ $sa }}
+subjects:
+  - kind: ServiceAccount
+    name: {{ $sa }}
+    namespace: {{ .Release.Namespace }}
+{{- if or (eq (toString .Values.externalSecrets.enabled) "true") (and (eq (toString .Values.externalSecrets.enabled) "auto") (.Capabilities.APIVersions.Has "external-secrets.io/v1")) }}
+---
+# The GitHub credential the smoke Jobs comment with, mounted as files (one per
+# property). Until it exists in OpenBao this ExternalSecret is not Ready and the
+# Jobs still run: they log the result and skip the comment.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: {{ $sa }}-github
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "agent-catalog.labels" "agent-smoke" | nindent 4 }}
+spec:
+  refreshInterval: {{ .Values.agentSmoke.githubRefreshInterval }}
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: {{ .Values.externalSecrets.store }}
+  target:
+    name: {{ $sa }}-github
+    creationPolicy: Owner
+  dataFrom:
+    - extract:
+        key: {{ .Values.agentSmoke.githubSecretPath }}
+{{- end }}
