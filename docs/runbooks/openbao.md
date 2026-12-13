@@ -139,11 +139,11 @@ into an initialised, unsealed server. So:
 
 ## Writing secrets
 
-- **A team** writes its own keys (e.g. its model key for ticket 10) through the
-  UI or CLI, logged in as `<team>-dev` (password in `~/.secrets/openbao-users.json`,
-  handed to the team out of band). The kagent-agent chart reads property
-  `apiKey`, so: `bao kv put -mount=secret agents/<team>/anthropic apiKey=-` and
-  paste the key on stdin.
+- **A team** writes its own keys, logged in as `<team>-dev` (password in
+  `~/.secrets/openbao-users.json`, handed to the team out of band). A model key:
+  `scripts/agent-key-put.sh <team> <name>` (prompts, property `apiKey`), or the UI.
+  The whole bring-your-own-key flow, rotation included, is in
+  `docs/runbooks/model-keys.md`.
 - **DevOps** writes `platform/...` (Backstage, Catalog MCP credentials, GitHub
   Apps) with `scripts/openbao-kv-put.sh PATH FILE`: FILE is a mode-600 file of
   `KEY=VALUE` lines that you write yourself (e.g. `~/.secrets/grafana-mcp.env`

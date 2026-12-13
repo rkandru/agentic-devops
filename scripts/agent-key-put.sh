@@ -41,6 +41,11 @@ fi
 API_KEY="${API_KEY%$'\r'}"
 [ -n "${API_KEY}" ] || die "empty key"
 case "${API_KEY}" in *[[:space:]]*) die "the key contains whitespace; paste only the key" ;; esac
+# Provider keys are a few hundred characters. A 60 kB test value was sent as
+# a header by the egress gateway and hung the session (docs/runbooks/model-keys.md).
+[ "${#API_KEY}" -le 4096 ] || die "the key is ${#API_KEY} characters; a provider key is far shorter"
+LC_ALL=C
+case "${API_KEY}" in *[![:print:]]*) die "the key contains non-printable characters" ;; esac
 FINGERPRINT="$(printf '%s' "${API_KEY}" | shasum -a 256 | cut -c1-12)"
 
 bao_connect
