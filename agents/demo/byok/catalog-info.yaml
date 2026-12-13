@@ -6,7 +6,7 @@ kind: Component
 metadata:
   name: demo-byok
   title: byok (demo)
-  description: Bring-your-own model key example; runs on the demo team's own Anthropic key
+  description: Bring-your-own model key example; runs on the demo team's own Anthropic key (CI log check)
   annotations:
     argocd/app-name: agent-demo-byok
     backstage.io/edit-url: https://github.com/rkandru/agentic-devops/edit/main/agents/demo/byok/agent.yaml
