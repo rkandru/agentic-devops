@@ -1,0 +1,14 @@
+apiVersion: platform.agentic/v1
+kind: Agent
+metadata:
+  name: t03-x
+  team: nope
+spec:
+  description: Ticket 03 live test (unregistered team)
+  runtime: kagent
+  prompt: prompt.md
+  tools:
+    - server: grafana-mcp
+      allow: [list_datasources]
+  limits:
+    monthlyBudgetUsd: 5
