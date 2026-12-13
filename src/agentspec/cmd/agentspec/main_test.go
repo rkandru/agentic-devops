@@ -39,6 +39,7 @@ func TestRun(t *testing.T) {
 			exitOK, "### Risk Tier: `needs-platform-review`", ""},
 		{"tier bad format", []string{"tier", "--format", "xml", "x"}, exitUsage, "", "unknown --format"},
 		{"teams on the repo", []string{"teams", "--repo", "../../../.."}, exitOK, "ok: 2 team(s)", ""},
+		{"teams devops", []string{"teams", "--repo", "../../../..", "--devops"}, exitOK, "rkandru\n", ""},
 		{"teams mismatch", []string{"teams", "--repo", "../../../..", "--catalog", "../../testdata/catalog"}, exitInvalid, "team ci is registered in catalog/teams.yaml but CODEOWNERS has no", ""},
 		{"catalog-info prints", []string{"catalog-info", "--repo", "../../testdata", "--catalog", "../../testdata/catalog", "agents/ci/jenkins-triage"},
 			exitOK, "owner: group:ci", ""},
@@ -46,6 +47,9 @@ func TestRun(t *testing.T) {
 			exitInvalid, "catalog-info.yaml: missing", ""},
 		{"catalog-info of the real hello is current", []string{"catalog-info", "--repo", "../../../..", "--check", "agents/demo/hello"},
 			exitOK, "agents/demo/hello/catalog-info.yaml: ok", ""},
+		{"render", []string{"render", "--repo", "../../../..", "agents/demo/hello"}, exitOK, "name: demo-hello-prompt", ""},
+		{"render removed agent", []string{"render", "--repo", "../../../..", "agents/demo/gone"}, exitOK, "", ""},
+		{"render bad path", []string{"render", "catalog/x"}, exitUsage, "", "is not agents/<team>/<agent>"},
 		{"catalog-info removed agent", []string{"catalog-info", "--repo", "../../testdata", "--catalog", "../../testdata/catalog", "--check", "agents/ci/gone"},
 			exitOK, "ok (agent removed)", ""},
 	} {

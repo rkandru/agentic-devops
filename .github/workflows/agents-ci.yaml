@@ -1,0 +1,387 @@
+# CI for agent pull requests (Agent Onboarding, ticket 03; spec "CI on agent
+# pull requests"). On every pull request:
+#
+#   checks  (contents: read)  runs the PR's code: the path guard, agentspec
+#           validate, helm template + kubeconform, the rendered diff against
+#           the base, the Risk Tier, catalog-info.yaml freshness, and
+#           agentspec teams when catalog/teams.yaml or CODEOWNERS change.
+#           Writes the PR comment as an artifact; never writes to GitHub.
+#   report  (pull-requests/issues: write, no checkout) posts that comment as
+#           ONE sticky comment and sets the low-risk / needs-platform-review
+#           label. It treats the artifact as data.
+#   platform-review (pull-requests: read) passes for low-risk; for
+#           needs-platform-review it fails until DevOps (the owners of
+#           CODEOWNERS, or the logins in the repo variable DEVOPS_REVIEWERS)
+#           approves the PR's head commit. A team's CODEOWNERS line names the
+#           team and DevOps, so code-owner review alone would let the team
+#           approve its own write-tool agent; this check is the DevOps gate.
+#           It runs again on each review.
+#   merge   (contents/pull-requests: write) only when the repo variable
+#           AGENT_AUTOMERGE is "pr-token": merges a low-risk PR whose checks
+#           passed with this workflow's GITHUB_TOKEN. This is the homelab
+#           stand-in for the merge-bot GitHub App; with AGENT_AUTOMERGE "app"
+#           agents-merge.yaml merges instead, from trusted default-branch code
+#           (docs/runbooks/agent-repo-github-settings.md says why).
+#
+# Rules kept here: third-party actions pinned by commit SHA; least-privilege
+# permissions per job; nothing from the event, the PR's files or branch names
+# is interpolated into a script (only env vars); pull_request, never
+# pull_request_target.
+name: agents-ci
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  # Re-run on reviews, so agent-platform-review sees a DevOps approval.
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions: {}
+
+concurrency:
+  group: agents-ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  HELM_VERSION: v4.1.0
+  HELM_SHA256: 8e7ae5cb890c56f53713bffec38e41cd8e7e4619ebe56f8b31cd383bfb3dbb83
+  KUBECONFORM_VERSION: v0.8.0
+  KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+
+jobs:
+  checks:
+    name: agent-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      agent_change: ${{ steps.classify.outputs.agent_change }}
+      teams_change: ${{ steps.classify.outputs.teams_change }}
+      tier: ${{ steps.checks.outputs.tier }}
+      owners: ${{ steps.checks.outputs.owners }}
+      devops: ${{ steps.checks.outputs.devops }}
+    steps:
+      # The merge commit of the PR into its base: HEAD^1 is the base, HEAD the
+      # result, so their diff is exactly what the PR changes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Classify the change
+        id: classify
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/agents-ci"
+          mkdir -p "$out"
+          # quotePath: a name with unusual characters is printed in quotes, so
+          # it never looks like an agents/ path and fails the guard instead.
+          git -c core.quotePath=true diff --name-only --no-renames HEAD^1 HEAD > "$out/changed.txt"
+          agent=false teams=false
+          grep -q '^agents/' "$out/changed.txt" && agent=true
+          grep -qxE 'catalog/teams\.yaml|CODEOWNERS|\.github/CODEOWNERS|docs/CODEOWNERS' "$out/changed.txt" && teams=true
+          echo "agent_change=$agent" >> "$GITHUB_OUTPUT"
+          echo "teams_change=$teams" >> "$GITHUB_OUTPUT"
+          echo "Changed files:"; cat "$out/changed.txt"
+          echo "agent change: $agent, teams change: $teams"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.classify.outputs.agent_change == 'true' || steps.classify.outputs.teams_change == 'true'
+        with:
+          go-version-file: src/agentspec/go.mod
+          cache-dependency-path: src/agentspec/go.sum
+
+      - name: Install agentspec, helm and kubeconform
+        if: steps.classify.outputs.agent_change == 'true' || steps.classify.outputs.teams_change == 'true'
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/bin"
+          mkdir -p "$bin"
+          go -C src/agentspec build -o "$bin/agentspec" ./cmd/agentspec
+          cd "$RUNNER_TEMP"
+          curl -fsSLo helm.tgz "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "${HELM_SHA256}  helm.tgz" | sha256sum -c -
+          tar -xzf helm.tgz -C "$bin" --strip-components=1 linux-amd64/helm
+          curl -fsSLo kubeconform.tgz "https://github.com/yannh/kubeconform/releases/download/${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          echo "${KUBECONFORM_SHA256}  kubeconform.tgz" | sha256sum -c -
+          tar -xzf kubeconform.tgz -C "$bin" kubeconform
+          echo "$bin" >> "$GITHUB_PATH"
+
+      - name: Run the checks
+        id: checks
+        if: steps.classify.outputs.agent_change == 'true' || steps.classify.outputs.teams_change == 'true'
+        env:
+          AGENT_CHANGE: ${{ steps.classify.outputs.agent_change }}
+          TEAMS_CHANGE: ${{ steps.classify.outputs.teams_change }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/agents-ci"
+          changed="$out/changed.txt"
+          before="$RUNNER_TEMP/before"
+          git worktree add --quiet --detach "$before" HEAD^1
+          mkdir -p "$out/before" "$out/after"
+          zw=$'​'
+          # Text from the PR goes into code blocks; break any fence inside it.
+          fenced() { printf '```%s\n' "$1"; sed "s/\`\`\`/\`${zw}\`\`/g" "$2" | head -c "${3:-20000}"; printf '\n```\n'; }
+          result() { if [ "$1" = 0 ]; then echo pass; else echo "**FAIL**"; fi; }
+          label_ok='^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+          failed=0 guard=0 validate=0 render=0 info=0 teams=0
+          : > "$out/validate.txt"; : > "$out/kubeconform.txt"; : > "$out/catalog-info.txt"; : > "$out/diff.md"; : > "$out/render-errors.txt"
+
+          if [ "$AGENT_CHANGE" = true ]; then
+            agentspec paths --changed "$changed" > "$out/paths.txt" 2>&1 || guard=1
+            if ! agentspec tier --changed "$changed" --format json > "$out/tier.json" 2> "$out/tier.err"; then
+              echo '{"tier":"needs-platform-review","agents":[],"reasons":[],"owners":[]}' > "$out/tier.json"
+              printf '### Risk Tier: `needs-platform-review`\n\nagentspec tier failed:\n\n' > "$out/tier.md"
+              fenced text "$out/tier.err" >> "$out/tier.md"
+            else
+              agentspec tier --changed "$changed" --format markdown > "$out/tier.md"
+            fi
+            while read -r team agent op; do
+              if ! [[ "$team" =~ $label_ok && "$agent" =~ $label_ok ]]; then
+                echo "agents/$team/$agent: folder names must be lowercase DNS labels" >> "$out/validate.txt"; validate=1; continue
+              fi
+              dir="agents/$team/$agent"
+              if [ "$op" != delete ]; then
+                agentspec validate "$dir/agent.yaml" >> "$out/validate.txt" 2>&1 || validate=1
+              fi
+              agentspec catalog-info --check "$dir" >> "$out/catalog-info.txt" 2>&1 || info=1
+              agentspec render --repo "$before" "$dir" > "$out/before/$team-$agent.yaml" 2>> "$out/render-errors.txt" || true
+              if agentspec render "$dir" > "$out/after/$team-$agent.yaml" 2>> "$out/render-errors.txt"; then
+                if [ -s "$out/after/$team-$agent.yaml" ]; then
+                  kubeconform -strict -summary \
+                    -schema-location 'schemas/kubernetes/{{.ResourceKind}}-{{.ResourceAPIVersion}}.json' \
+                    -schema-location 'schemas/kagent/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+                    -schema-location 'schemas/external-secrets/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+                    "$out/after/$team-$agent.yaml" >> "$out/kubeconform.txt" 2>&1 || render=1
+                fi
+              else
+                echo "$dir: helm template failed (see the errors below)" >> "$out/kubeconform.txt"; render=1
+              fi
+              diff -u --label "$BASE_REF/$dir" --label "this PR/$dir" \
+                "$out/before/$team-$agent.yaml" "$out/after/$team-$agent.yaml" > "$out/$team-$agent.diff"
+              {
+                printf '<details open><summary><code>%s-%s</code> (%s)</summary>\n\n' "$team" "$agent" "$op"
+                if [ -s "$out/$team-$agent.diff" ]; then fenced diff "$out/$team-$agent.diff" 15000; else echo "No change to the rendered objects."; fi
+                printf '\n</details>\n\n'
+              } >> "$out/diff.md"
+            done < <(jq -r '.agents[] | "\(.team) \(.agent) \(.op)"' "$out/tier.json")
+            [ -s "$out/render-errors.txt" ] && cat "$out/render-errors.txt" >> "$out/kubeconform.txt"
+          fi
+          if [ "$TEAMS_CHANGE" = true ]; then
+            agentspec teams > "$out/teams.txt" 2>&1 || teams=1
+          fi
+
+          tier=$(jq -r .tier "$out/tier.json" 2>/dev/null || true)
+          owners=$(jq -c .owners "$out/tier.json" 2>/dev/null || echo '[]')
+          echo "tier=$tier" >> "$GITHUB_OUTPUT"
+          echo "owners=$owners" >> "$GITHUB_OUTPUT"
+          # DevOps per the base's CODEOWNERS (an agent PR cannot change it).
+          echo "devops=$(agentspec teams --repo "$before" --devops 2>/dev/null | tr '\n' ' ')" >> "$GITHUB_OUTPUT"
+          for r in $guard $validate $render $info $teams; do [ "$r" = 0 ] || failed=1; done
+
+          # The sticky comment. Its first line is the marker report finds it by.
+          c="$out/comment.md"
+          {
+            echo '<!-- agents-ci:sticky -->'
+            echo '## Agent pull request checks'
+            echo
+            echo '| Check | Result |'
+            echo '|---|---|'
+            if [ "$AGENT_CHANGE" = true ]; then
+              echo "| Path guard (only \`agents/<team>/<agent>/\`, one team) | $(result $guard) |"
+              echo "| \`agentspec validate\` | $(result $validate) |"
+              echo "| \`helm template\` + \`kubeconform\` | $(result $render) |"
+              echo "| \`catalog-info.yaml\` is current | $(result $info) |"
+              echo "| Risk Tier | \`$tier\` |"
+            fi
+            [ "$TEAMS_CHANGE" = true ] && echo "| \`agentspec teams\` (catalog/teams.yaml and CODEOWNERS agree) | $(result $teams) |"
+            echo
+            [ "$AGENT_CHANGE" = true ] && cat "$out/tier.md"
+            for s in "paths:Path guard:$guard" "validate:agentspec validate:$validate" "kubeconform:helm template + kubeconform:$render" "catalog-info:catalog-info.yaml:$info" "teams:agentspec teams:$teams"; do
+              f="${s%%:*}"; rest="${s#*:}"; title="${rest%:*}"; rc="${rest##*:}"
+              [ -s "$out/$f.txt" ] || continue
+              open=""; [ "$rc" = 0 ] || open=" open"
+              printf '<details%s><summary>%s output</summary>\n\n' "$open" "$title"
+              fenced text "$out/$f.txt" 8000
+              printf '\n</details>\n\n'
+            done
+            if [ "$AGENT_CHANGE" = true ]; then
+              echo "### Rendered objects: diff against \`${BASE_REF//\`/}\`"
+              echo
+              cat "$out/diff.md"
+            fi
+            echo "<sub>agents-ci for $(git rev-parse --short HEAD^2) · [run]($RUN_URL)</sub>"
+          } > "$c"
+          if [ "$(wc -c < "$c")" -gt 64000 ]; then
+            head -c 62000 "$c" > "$c.tmp"
+            printf '\n```\n\n**The comment was cut at 62000 characters; the full output is in the run log.**\n' >> "$c.tmp"
+            mv "$c.tmp" "$c"
+          fi
+          cat "$c" >> "$GITHUB_STEP_SUMMARY"
+          echo "failed=$failed" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() && (steps.classify.outputs.agent_change == 'true' || steps.classify.outputs.teams_change == 'true') }}
+        with:
+          name: agents-ci
+          path: |
+            ${{ runner.temp }}/agents-ci/comment.md
+            ${{ runner.temp }}/agents-ci/tier.json
+          retention-days: 3
+          if-no-files-found: ignore
+
+      - name: Fail if a check failed
+        if: steps.checks.outputs.failed != '' && steps.checks.outputs.failed != '0'
+        run: |
+          echo "::error::One or more agent checks failed; see the PR comment or the job summary."
+          exit 1
+
+  report:
+    name: agent-report
+    needs: checks
+    if: ${{ !cancelled() && (needs.checks.outputs.agent_change == 'true' || needs.checks.outputs.teams_change == 'true') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: agents-ci
+          path: ${{ runner.temp }}/in
+
+      - name: Post the sticky comment and set the tier label
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          TIER: ${{ needs.checks.outputs.tier }}
+          AGENT_CHANGE: ${{ needs.checks.outputs.agent_change }}
+        run: |
+          set -euo pipefail
+          body="$RUNNER_TEMP/in/comment.md"
+          if [ -s "$body" ]; then
+            id=$(gh api --paginate "repos/$GH_REPO/issues/$PR/comments" \
+              --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- agents-ci:sticky -->"))) | .id' | head -n1)
+            if [ -n "$id" ]; then
+              gh api -X PATCH "repos/$GH_REPO/issues/comments/$id" -F "body=@$body" --jq .html_url
+            else
+              gh api -X POST "repos/$GH_REPO/issues/$PR/comments" -F "body=@$body" --jq .html_url
+            fi
+          fi
+          [ "$AGENT_CHANGE" = true ] || exit 0
+          case "$TIER" in
+            low-risk) other=needs-platform-review ;;
+            needs-platform-review) other=low-risk ;;
+            *) echo "::error::no Risk Tier from the checks job"; exit 1 ;;
+          esac
+          gh api -X POST "repos/$GH_REPO/labels" -f name=low-risk -f color=0e8a16 \
+            -f description="Agent PR: read-only and within the defaults; merges on green checks" > /dev/null 2>&1 || true
+          gh api -X POST "repos/$GH_REPO/labels" -f name=needs-platform-review -f color=d93f0b \
+            -f description="Agent PR: needs a DevOps CODEOWNER approval (reasons in the agents-ci comment)" > /dev/null 2>&1 || true
+          gh api -X DELETE "repos/$GH_REPO/issues/$PR/labels/$other" > /dev/null 2>&1 || true
+          gh api -X POST "repos/$GH_REPO/issues/$PR/labels" -f "labels[]=$TIER" --jq '[.[].name] | join(", ")'
+
+  platform-review:
+    name: agent-platform-review
+    needs: checks
+    if: ${{ !cancelled() && needs.checks.outputs.agent_change == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    steps:
+      - name: Require a DevOps approval for needs-platform-review
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          TIER: ${{ needs.checks.outputs.tier }}
+          DEVOPS: ${{ vars.DEVOPS_REVIEWERS || needs.checks.outputs.devops }}
+        run: |
+          set -euo pipefail
+          case "$TIER" in
+            low-risk) echo "low-risk: no platform review needed."; exit 0 ;;
+            needs-platform-review) ;;
+            *) echo "::error::no Risk Tier from the checks job"; exit 1 ;;
+          esac
+          # The latest approve / request-changes / dismiss of each reviewer
+          # on the PR's current head commit.
+          declare -A state=()
+          while IFS=$'\t' read -r login st commit; do
+            [ "$commit" = "$HEAD_SHA" ] || continue
+            case "$st" in APPROVED|CHANGES_REQUESTED|DISMISSED) state[$login]=$st ;; esac
+          done < <(gh api --paginate "repos/$GH_REPO/pulls/$PR/reviews" --jq '.[] | [.user.login, .state, .commit_id] | @tsv')
+          for d in $DEVOPS; do
+            if [[ "$d" == */* ]]; then
+              echo "::warning::$d is a team; this check reads logins only. Set the repo variable DEVOPS_REVIEWERS to the DevOps logins."
+              continue
+            fi
+            for login in "${!state[@]}"; do
+              if [ "${login,,}" = "${d,,}" ] && [ "${state[$login]}" = APPROVED ]; then
+                echo "Approved by DevOps ($login) on $HEAD_SHA."
+                exit 0
+              fi
+            done
+          done
+          echo "::error::needs-platform-review: waiting for an approving review from DevOps (${DEVOPS:-nobody configured}) on the head commit $HEAD_SHA. The reasons are in the agents-ci comment."
+          exit 1
+
+  merge:
+    name: agent-merge
+    needs: [checks, report]
+    if: >-
+      vars.AGENT_AUTOMERGE == 'pr-token' &&
+      needs.checks.result == 'success' && needs.report.result == 'success' &&
+      needs.checks.outputs.agent_change == 'true' &&
+      needs.checks.outputs.tier == 'low-risk' &&
+      !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Merge the low-risk pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+          OWNERS: ${{ needs.checks.outputs.owners }}
+          TRUSTED_BOTS: ${{ vars.AGENT_PR_BOTS }}
+        run: |
+          set -euo pipefail
+          # Low-risk merges unreviewed, so it must come from the owning team
+          # (or the Agent PR Workflow's bot, which checks the requester itself);
+          # anything else waits for a CODEOWNER review like any other PR.
+          owner_ok=true
+          for owner in $(jq -r '.[]' <<<"$OWNERS"); do
+            if [[ " $TRUSTED_BOTS " == *" $AUTHOR "* ]]; then continue; fi
+            if [[ "$owner" == */* ]]; then
+              state=$(gh api "orgs/${owner%%/*}/teams/${owner#*/}/memberships/$AUTHOR" --jq .state 2>/dev/null || true)
+              [ "$state" = active ] || owner_ok=false
+            else
+              [ "${owner,,}" = "${AUTHOR,,}" ] || owner_ok=false
+            fi
+          done
+          if [ "$owner_ok" != true ] || [ "$(jq length <<<"$OWNERS")" = 0 ]; then
+            msg="Not merged automatically: the author is not a member of the owning team ($(jq -r 'join(", ")' <<<"$OWNERS")). A CODEOWNER review merges it."
+            echo "::notice::$msg"
+            gh api -X POST "repos/$GH_REPO/issues/$PR/comments" -f "body=$msg" > /dev/null
+            exit 0
+          fi
+          gh api -X PUT "repos/$GH_REPO/pulls/$PR/merge" -f merge_method=squash -f sha="$HEAD_SHA" --jq .message
+          # Delete the merged branch (a plain name only: the ref goes in a URL).
+          if [ "$HEAD_REPO" = "$GH_REPO" ] && [[ "$HEAD_REF" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+            gh api -X DELETE "repos/$GH_REPO/git/refs/heads/$HEAD_REF" || true
+          fi

@@ -36,6 +36,7 @@ const (
 	RuleUnregisteredTeam = "unregistered-team"
 	RuleUnreadable       = "unreadable-spec"
 	RulePathGuard        = "path-guard"
+	RuleNoAgent          = "no-agent-folder"
 )
 
 // Reason is one rule a change breaks, which makes it needs-platform-review.
@@ -95,6 +96,9 @@ func Evaluate(repo string, cat *catalog.Catalog, set change.Set) Result {
 	var res Result
 	for _, p := range set.Guard() {
 		res.Reasons = append(res.Reasons, Reason{Rule: RulePathGuard, Message: p})
+	}
+	if len(set.Agents) == 0 {
+		res.Reasons = append(res.Reasons, Reason{Rule: RuleNoAgent, Message: "the change touches no agent folder agents/<team>/<agent>/, so it is not an agent change"})
 	}
 	owners := map[string]bool{}
 	for _, a := range set.Agents {

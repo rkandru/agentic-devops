@@ -203,6 +203,7 @@ func runTeams(args []string, stdout, stderr io.Writer) int {
 	var rf repoFlags
 	rf.register(fs)
 	codeowners := fs.String("codeowners", "", "CODEOWNERS file (default: the one GitHub uses in --repo)")
+	devops := fs.Bool("devops", false, "print DevOps, the owners of the CODEOWNERS file, one per line without the @, and exit")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "usage: agentspec teams [flags]")
 		fmt.Fprintln(stderr, "\nChecks every team in catalog/teams.yaml owns /agents/<team>/ in CODEOWNERS")
@@ -217,12 +218,8 @@ func runTeams(args []string, stdout, stderr io.Writer) int {
 		return exitUsage
 	}
 	rf.resolve()
-	cat, err := catalog.Load(rf.catalog)
-	if err != nil {
-		fmt.Fprintf(stderr, "agentspec teams: catalog: %v\n", err)
-		return exitUsage
-	}
 	path := *codeowners
+	var err error
 	if path == "" {
 		if path, err = teams.Find(rf.repo); err != nil {
 			fmt.Fprintf(stderr, "agentspec teams: %v\n", err)
@@ -237,6 +234,22 @@ func runTeams(args []string, stdout, stderr io.Writer) int {
 	rel, err := filepath.Rel(rf.repo, path)
 	if err != nil || strings.HasPrefix(rel, "..") {
 		rel = filepath.Base(path)
+	}
+	if *devops {
+		r, ok := teams.Owner(teams.Parse(b), filepath.ToSlash(rel))
+		if !ok || len(r.Owners) == 0 {
+			fmt.Fprintf(stderr, "agentspec teams: no line of %s owns it\n", filepath.ToSlash(rel))
+			return exitInvalid
+		}
+		for _, o := range r.Owners {
+			fmt.Fprintln(stdout, strings.TrimPrefix(o, "@"))
+		}
+		return exitOK
+	}
+	cat, err := catalog.Load(rf.catalog)
+	if err != nil {
+		fmt.Fprintf(stderr, "agentspec teams: catalog: %v\n", err)
+		return exitUsage
 	}
 	dirs, err := teams.AgentDirs(rf.repo)
 	if err != nil {

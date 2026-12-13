@@ -6,6 +6,7 @@
 //	agentspec tier [flags] [changed-path...]
 //	agentspec teams [flags]
 //	agentspec catalog-info [flags] agents/<team>/<agent>[/agent.yaml]...
+//	agentspec render [flags] agents/<team>/<agent>
 package main
 
 import (
@@ -38,9 +39,10 @@ var commands = map[string]command{
 	"tier":         {"print the Risk Tier of a change, with its reasons", runTier},
 	"teams":        {"check catalog/teams.yaml against CODEOWNERS", runTeams},
 	"catalog-info": {"generate or check an agent's Backstage catalog-info.yaml", runCatalogInfo},
+	"render":       {"helm template an agent the way Argo CD renders it", runRender},
 }
 
-var order = []string{"validate", "paths", "tier", "teams", "catalog-info"}
+var order = []string{"validate", "paths", "tier", "teams", "catalog-info", "render"}
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))

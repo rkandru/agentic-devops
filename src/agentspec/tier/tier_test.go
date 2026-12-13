@@ -142,6 +142,7 @@ func TestChangeLevelReasons(t *testing.T) {
 	}{
 		{"another path", []string{"agents/ci/triage/agent.yaml", "CODEOWNERS"}, RulePathGuard, "CODEOWNERS is outside agents/"},
 		{"two teams", []string{"agents/ci/triage/agent.yaml", "agents/demo/hello/prompt.md"}, RulePathGuard, "touches 2 teams"},
+		{"no agent folder", []string{"README.md"}, RuleNoAgent, "touches no agent folder"},
 		{"unregistered team (deleted)", []string{"agents/nope/x/agent.yaml"}, RuleUnregisteredTeam, `team "nope" is not registered`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

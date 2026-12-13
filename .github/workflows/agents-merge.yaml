@@ -1,0 +1,144 @@
+# Merges low-risk agent pull requests as the merge-bot GitHub App, the
+# company design (docs/runbooks/agent-repo-github-settings.md). Active only
+# when the repo variable AGENT_AUTOMERGE is "app".
+#
+# Why a separate workflow_run workflow: a pull_request workflow runs the PR's
+# own copy of the workflow, so a PR could rewrite a merge job there to use the
+# App's key, which bypasses the ruleset, to merge anything. workflow_run runs
+# this file from the default branch only, and this job never runs the PR's
+# code: it reads the PR's files as data with default-branch agentspec, and
+# repeats the path guard and the Risk Tier itself rather than trusting the
+# agents-ci artifact. If the guard passes, the PR changed nothing outside
+# agents/, so the agents-ci run it waits for was the default branch's
+# unmodified checks.
+#
+# GitHub runs workflow_run only for workflows on the default branch, so this
+# file does nothing until it is merged to main.
+name: agents-merge
+
+on:
+  workflow_run:
+    workflows: [agents-ci]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  merge:
+    name: agent-merge-app
+    if: >-
+      vars.AGENT_AUTOMERGE == 'app' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    concurrency:
+      group: agents-merge-${{ github.event.workflow_run.head_sha }}
+    steps:
+      - name: Find the pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PRS: ${{ toJSON(github.event.workflow_run.pull_requests) }}
+        run: |
+          set -euo pipefail
+          n=$(jq -r 'map(.number) | first // empty' <<<"$PRS")
+          [[ "$n" =~ ^[0-9]+$ ]] || { echo "No pull request for this run (a fork, or none)."; exit 0; }
+          gh api "repos/$GH_REPO/pulls/$n" > "$RUNNER_TEMP/pr.json"
+          ok=$(jq --arg sha "$HEAD_SHA" --arg repo "$GH_REPO" \
+            '.state == "open" and (.draft | not) and .head.sha == $sha and .head.repo.full_name == $repo' "$RUNNER_TEMP/pr.json")
+          if [ "$ok" != true ]; then echo "PR #$n is closed, a draft, from a fork, or has newer commits; nothing to do."; exit 0; fi
+          echo "number=$n" >> "$GITHUB_OUTPUT"
+
+      # The default branch: the agentspec and Catalog this job trusts. The
+      # read-only token stays so the PR's commit can be fetched below.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.pr.outputs.number != ''
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.pr.outputs.number != ''
+        with:
+          go-version-file: src/agentspec/go.mod
+          cache-dependency-path: src/agentspec/go.sum
+
+      - name: Repeat the path guard and the Risk Tier on the PR's files
+        id: tier
+        if: steps.pr.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          go -C src/agentspec build -o "$RUNNER_TEMP/agentspec" ./cmd/agentspec
+          # The changed paths from the API (renames as both names).
+          gh api --paginate "repos/$GH_REPO/pulls/$PR/files" --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/changed.txt"
+          if ! "$RUNNER_TEMP/agentspec" paths --changed "$RUNNER_TEMP/changed.txt"; then
+            echo "Not an agent PR that passes the path guard; not merging."
+            exit 0
+          fi
+          # The PR's files as data, in their own folder; nothing in it is run.
+          git fetch --quiet --no-tags --depth=1 origin "$HEAD_SHA"
+          git worktree add --quiet --detach "$RUNNER_TEMP/pr" "$HEAD_SHA"
+          "$RUNNER_TEMP/agentspec" tier --repo "$RUNNER_TEMP/pr" --catalog catalog \
+            --changed "$RUNNER_TEMP/changed.txt" --format json > "$RUNNER_TEMP/tier.json"
+          jq . "$RUNNER_TEMP/tier.json"
+          echo "tier=$(jq -r .tier "$RUNNER_TEMP/tier.json")" >> "$GITHUB_OUTPUT"
+          echo "owners=$(jq -c .owners "$RUNNER_TEMP/tier.json")" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: app
+        if: steps.tier.outputs.tier == 'low-risk'
+        with:
+          app-id: ${{ vars.AGENT_MERGE_APP_ID }}
+          private-key: ${{ secrets.AGENT_MERGE_APP_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          permission-members: read
+          permission-checks: read
+
+      - name: Merge as the merge bot
+        if: steps.tier.outputs.tier == 'low-risk'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ steps.pr.outputs.number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          OWNERS: ${{ steps.tier.outputs.owners }}
+          TRUSTED_BOTS: ${{ vars.AGENT_PR_BOTS }}
+        run: |
+          set -euo pipefail
+          pr=$(gh api "repos/$GH_REPO/pulls/$PR")
+          author=$(jq -r .user.login <<<"$pr")
+          head_ref=$(jq -r .head.ref <<<"$pr")
+          # Every other check on the commit has finished green (the bypass
+          # would not wait for them).
+          bad=$(gh api --paginate "repos/$GH_REPO/commits/$HEAD_SHA/check-runs" \
+            --jq '.check_runs[] | select(.status != "completed" or ((.conclusion // "") | IN("success", "skipped", "neutral") | not)) | .name')
+          if [ -n "$bad" ]; then echo "Not merging: checks not green yet: $bad"; exit 0; fi
+          # Low-risk merges unreviewed, so it must come from the owning team or
+          # the Agent PR Workflow's bot.
+          owner_ok=true
+          for owner in $(jq -r '.[]' <<<"$OWNERS"); do
+            if [[ " $TRUSTED_BOTS " == *" $author "* ]]; then continue; fi
+            if [[ "$owner" == */* ]]; then
+              state=$(gh api "orgs/${owner%%/*}/teams/${owner#*/}/memberships/$author" --jq .state 2>/dev/null || true)
+              [ "$state" = active ] || owner_ok=false
+            else
+              [ "${owner,,}" = "${author,,}" ] || owner_ok=false
+            fi
+          done
+          if [ "$owner_ok" != true ] || [ "$(jq length <<<"$OWNERS")" = 0 ]; then
+            msg="Not merged automatically: the author is not a member of the owning team ($(jq -r 'join(", ")' <<<"$OWNERS")). A CODEOWNER review merges it."
+            gh api -X POST "repos/$GH_REPO/issues/$PR/comments" -f "body=$msg" > /dev/null
+            exit 0
+          fi
+          gh api -X PUT "repos/$GH_REPO/pulls/$PR/merge" -f merge_method=squash -f sha="$HEAD_SHA" --jq .message
+          if [[ "$head_ref" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+            gh api -X DELETE "repos/$GH_REPO/git/refs/heads/$head_ref" || true
+          fi
