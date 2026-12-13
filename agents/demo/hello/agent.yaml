@@ -4,7 +4,7 @@ metadata:
   name: hello
   team: demo
 spec:
-  description: Fixture agent for ticket 01's Argo CD path check; says hello on the default model
+  description: Fixture agent for ticket 04's update test (temporary description)
   runtime: kagent
   prompt: prompt.md
   limits:
