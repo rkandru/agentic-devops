@@ -98,6 +98,7 @@ defaultBudgetCapUsd: 50
 - OpenBao is reached in-cluster. The KV v2 mount is `secret`.
 - ESO `ClusterSecretStore` name: `platform-secrets`. The company's Vault store uses the same name.
 - Paths: `platform/...` (DevOps) and `agents/<team>/...` (teams).
+- A bring-your-own model key is stored at the Agent Spec's `model.keyRef` with property `apiKey`. The kagent-agent chart renders `ExternalSecret`/`ModelConfig` `<team>-<agent>-model`, and the Secret key is `apiKey`.
 - An `ExternalSecret` refers to `remoteRef.key: agents/<team>/<name>` (or `platform/...`) with a `property`.
 
 ## Git and GitOps workflow for every ticket
