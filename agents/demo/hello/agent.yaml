@@ -11,3 +11,6 @@ spec:
     monthlyBudgetUsd: 5
   smoke:
     prompt: Say hello in one short sentence.
+  tools:
+    - server: grafana-mcp
+      allow: [check_datasources_health, generate_deeplink]
