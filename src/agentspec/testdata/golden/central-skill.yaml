@@ -15,6 +15,158 @@ data:
 
     Say which tools you can use when asked.
 ---
+# Source: kagent-agent/templates/smoke-job.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ci-central-skills-smoke
+  namespace: kagent
+  labels:
+    platform.agentic/team: "ci"
+    platform.agentic/agent: "central-skills"
+    app.kubernetes.io/managed-by: kagent-agent-chart
+  annotations:
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 600
+  podFailurePolicy:
+    rules:
+      - action: FailJob
+        onExitCodes:
+          containerName: smoke
+          operator: In
+          values: [1, 3]
+  template:
+    metadata:
+      labels:
+        platform.agentic/team: "ci"
+        platform.agentic/agent: "central-skills"
+        app.kubernetes.io/managed-by: kagent-agent-chart
+        platform.agentic/component: agent-smoke
+    spec:
+      restartPolicy: Never
+      serviceAccountName: agent-smoke
+      automountServiceAccountToken: true
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: smoke
+          image: ghcr.io/rkandru/agent-smoke@sha256:0e23a8e5e9aedc7277619db9da2e552c9d21f01b10da389eaded65523dc68f58
+          env:
+            - {name: PHASE, value: PostSync}
+            - {name: AGENT_NAME, value: "ci-central-skills"}
+            - {name: AGENT_NAMESPACE, value: "kagent"}
+            - {name: AGENT_PATH, value: "agents/ci/central-skills"}
+            - {name: ARGOCD_APP, value: "agent-ci-central-skills"}
+            - {name: SMOKE_PROMPT, value: ""}
+            - {name: REVISION, value: ""}
+            - {name: REPOSITORY, value: "rkandru/agentic-devops"}
+            - {name: KAGENT_URL, value: "http://kagent-controller.kagent.svc.cluster.local:8083"}
+            - {name: KAGENT_GRPC_ADDR, value: "kagent-controller.kagent.svc.cluster.local:8083"}
+            - {name: READY_TIMEOUT_SECONDS, value: "300"}
+            - {name: REPLY_TIMEOUT_SECONDS, value: "180"}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 64Mi}
+          volumeMounts:
+            - name: github
+              mountPath: /var/run/agent-smoke/github
+              readOnly: true
+      volumes:
+        # Optional: without the credential the check runs and skips the comment.
+        - name: github
+          secret:
+            secretName: agent-smoke-github
+            optional: true
+---
+# Source: kagent-agent/templates/smoke-job.yaml
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: ci-central-skills-smoke-syncfail
+  namespace: kagent
+  labels:
+    platform.agentic/team: "ci"
+    platform.agentic/agent: "central-skills"
+    app.kubernetes.io/managed-by: kagent-agent-chart
+  annotations:
+    argocd.argoproj.io/hook: SyncFail
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: 120
+  podFailurePolicy:
+    rules:
+      - action: FailJob
+        onExitCodes:
+          containerName: smoke
+          operator: In
+          values: [1, 3]
+  template:
+    metadata:
+      labels:
+        platform.agentic/team: "ci"
+        platform.agentic/agent: "central-skills"
+        app.kubernetes.io/managed-by: kagent-agent-chart
+        platform.agentic/component: agent-smoke
+    spec:
+      restartPolicy: Never
+      serviceAccountName: agent-smoke
+      automountServiceAccountToken: true
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: smoke
+          image: ghcr.io/rkandru/agent-smoke@sha256:0e23a8e5e9aedc7277619db9da2e552c9d21f01b10da389eaded65523dc68f58
+          env:
+            - {name: PHASE, value: SyncFail}
+            - {name: AGENT_NAME, value: "ci-central-skills"}
+            - {name: AGENT_NAMESPACE, value: "kagent"}
+            - {name: AGENT_PATH, value: "agents/ci/central-skills"}
+            - {name: ARGOCD_APP, value: "agent-ci-central-skills"}
+            - {name: SMOKE_PROMPT, value: ""}
+            - {name: REVISION, value: ""}
+            - {name: REPOSITORY, value: "rkandru/agentic-devops"}
+            - {name: KAGENT_URL, value: "http://kagent-controller.kagent.svc.cluster.local:8083"}
+            - {name: KAGENT_GRPC_ADDR, value: "kagent-controller.kagent.svc.cluster.local:8083"}
+            - {name: READY_TIMEOUT_SECONDS, value: "300"}
+            - {name: REPLY_TIMEOUT_SECONDS, value: "180"}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 64Mi}
+          volumeMounts:
+            - name: github
+              mountPath: /var/run/agent-smoke/github
+              readOnly: true
+      volumes:
+        # Optional: without the credential the check runs and skips the comment.
+        - name: github
+          secret:
+            secretName: agent-smoke-github
+            optional: true
+---
 # Source: kagent-agent/templates/agent.yaml
 apiVersion: api.kagent.dev/v1alpha3
 kind: Agent

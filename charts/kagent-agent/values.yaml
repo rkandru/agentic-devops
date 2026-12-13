@@ -32,3 +32,27 @@ platform:
   secretRefreshInterval: 1m
   # Catalog runtime <name> is the Harness runtime-<name>.
   harnessPrefix: runtime-
+
+# Post-sync smoke check (templates/smoke-job.yaml): Argo CD hook Jobs that wait
+# for the Agent to be Ready, send spec.smoke.prompt over A2A if set, and comment
+# the result on the pull request that merged the synced commit.
+smokeCheck:
+  enabled: true
+  # src/agent-smoke, built by scripts/agent-smoke-build.sh.
+  image: ghcr.io/rkandru/agent-smoke@sha256:0e23a8e5e9aedc7277619db9da2e552c9d21f01b10da389eaded65523dc68f58
+  # The commit Argo CD synced. Set by the Application, never by hand:
+  #   helm.parameters: [{name: smokeCheck.revision, value: $ARGOCD_APP_REVISION}]
+  # Empty: the check still runs and logs, but cannot find the pull request.
+  revision: ""
+  repository: rkandru/agentic-devops
+  # Platform-owned, from charts/agent-catalog (the agents AppProject refuses RBAC).
+  serviceAccount: agent-smoke
+  githubSecret: agent-smoke-github
+  kagentURL: http://kagent-controller.kagent.svc.cluster.local:8083
+  kagentGRPCAddr: kagent-controller.kagent.svc.cluster.local:8083
+  readyTimeoutSeconds: 300
+  replyTimeoutSeconds: 180
+  # Hard stops so a hook can never hold the Application's sync for long (see
+  # docs/PLATFORM-BUILD-NOTES.md finding 15): ready + reply + time to report.
+  activeDeadlineSeconds: 600
+  syncFailDeadlineSeconds: 120

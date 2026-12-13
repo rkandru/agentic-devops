@@ -2,7 +2,7 @@
 # Regenerates the kubeconform schemas for what charts/kagent-agent renders:
 #   schemas/kagent/            from the live cluster's api.kagent.dev CRDs (the pinned kagent)
 #   schemas/external-secrets/  from the pinned External Secrets Operator release
-#   schemas/kubernetes/        core kinds the chart renders (ConfigMap), for the cluster's minor version
+#   schemas/kubernetes/        core kinds the chart renders (ConfigMap, the smoke-check Job), for the cluster's minor version
 # Run from anywhere with kubectl pointed at the homelab; commit the result.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -23,7 +23,7 @@ curl -fsSL "https://raw.githubusercontent.com/external-secrets/external-secrets/
 echo "external-secrets ${ESO_VERSION}"
 
 mkdir -p schemas/kubernetes
-for kind in configmap-v1; do
+for kind in configmap-v1 job-batch-v1; do
   curl -fsSL -o "schemas/kubernetes/${kind}.json" \
     "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/master/${K8S_VERSION}-standalone-strict/${kind}.json"
 done

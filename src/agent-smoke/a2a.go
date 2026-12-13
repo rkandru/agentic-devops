@@ -150,7 +150,7 @@ func ask(ctx context.Context, a2a sender, sessions sessionAPI, namespace, agent,
 	}
 	defer func() {
 		// The check's own deadline may have passed; cleanup gets its own.
-		dctx, dcancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		dctx, dcancel := context.WithTimeout(context.WithoutCancel(ctx), 60*time.Second)
 		defer dcancel()
 		if err := sessions.Delete(dctx, sessionID); err != nil {
 			slog.Warn("could not delete the smoke Session", "session", sessionID, "error", err)
@@ -173,7 +173,7 @@ func ask(ctx context.Context, a2a sender, sessions sessionAPI, namespace, agent,
 	}
 	if err != nil {
 		if ctx.Err() != nil {
-			return "", fmt.Errorf("no answer within %s", timeout)
+			return "", fmt.Errorf("no answer within %s: the Session never started a turn (kagent's Substrate worker pool may be full) or the model did not reply", timeout)
 		}
 		return "", err
 	}

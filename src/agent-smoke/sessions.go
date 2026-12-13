@@ -112,13 +112,20 @@ func (s *sessionClient) Create(ctx context.Context, namespace, agent, requestID 
 	return id, nil
 }
 
-// Delete deletes a Session. kagent answers Unavailable while the Session's
-// sandbox is busy, so that is retried; one already gone is not an error.
+// Delete deletes a Session. kagent answers Unavailable or FailedPrecondition
+// ("lifecycle work is not yet settled") while the Session's sandbox is busy,
+// so those are retried; one already gone is not an error.
 func (s *sessionClient) Delete(ctx context.Context, id string) error {
 	req := newMsg("DeleteSessionRequest")
 	setString(req, "session_id", id)
 	resp := newMsg("DeleteSessionResponse")
-	err := retryUnavailable(ctx, func() error { return s.conn.Invoke(s.ctx(ctx), svcDeleteSession, req, resp) })
+	err := retryUnavailable(ctx, func() error {
+		err := s.conn.Invoke(s.ctx(ctx), svcDeleteSession, req, resp)
+		if status.Code(err) == codes.FailedPrecondition {
+			return status.Error(codes.Unavailable, status.Convert(err).Message())
+		}
+		return err
+	})
 	if status.Code(err) == codes.NotFound {
 		return nil
 	}

@@ -148,7 +148,7 @@ func TestKubeconform(t *testing.T) {
 	}
 	// Every schema is committed, so the check needs no network.
 	args := append([]string{"-strict", "-summary",
-		"-schema-location", schemas + "/kubernetes/{{.ResourceKind}}-{{.ResourceAPIVersion}}.json",
+		"-schema-location", schemas + "/kubernetes/{{.ResourceKind}}{{.KindSuffix}}.json",
 		"-schema-location", schemas + "/kagent/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json",
 		"-schema-location", schemas + "/external-secrets/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json",
 	}, goldens...)
@@ -187,5 +187,124 @@ func TestChartRefusesBadInput(t *testing.T) {
 				t.Errorf("err = %v, want ...%s...", err, tc.want)
 			}
 		})
+	}
+}
+
+// The smoke-check hook Jobs (ticket 07) are bounded so a failing hook can never
+// hold an Application's sync for long (PLATFORM-BUILD-NOTES finding 15), run
+// as the platform's read-only ServiceAccount, and are locked down.
+func TestSmokeJobs(t *testing.T) {
+	hello := filepath.Join(testdata, "agents", "demo", "hello")
+	type job struct {
+		Metadata struct {
+			Name        string            `yaml:"name"`
+			Annotations map[string]string `yaml:"annotations"`
+		} `yaml:"metadata"`
+		Spec struct {
+			BackoffLimit          *int `yaml:"backoffLimit"`
+			ActiveDeadlineSeconds int  `yaml:"activeDeadlineSeconds"`
+			PodFailurePolicy      struct {
+				Rules []struct {
+					Action string `yaml:"action"`
+				} `yaml:"rules"`
+			} `yaml:"podFailurePolicy"`
+			Template struct {
+				Metadata struct {
+					Labels map[string]string `yaml:"labels"`
+				} `yaml:"metadata"`
+				Spec struct {
+					ServiceAccountName string `yaml:"serviceAccountName"`
+					SecurityContext    struct {
+						RunAsNonRoot   bool `yaml:"runAsNonRoot"`
+						SeccompProfile struct {
+							Type string `yaml:"type"`
+						} `yaml:"seccompProfile"`
+					} `yaml:"securityContext"`
+					Containers []struct {
+						Image string `yaml:"image"`
+						Env   []struct {
+							Name  string `yaml:"name"`
+							Value string `yaml:"value"`
+						} `yaml:"env"`
+						SecurityContext struct {
+							ReadOnlyRootFilesystem   bool `yaml:"readOnlyRootFilesystem"`
+							AllowPrivilegeEscalation *bool `yaml:"allowPrivilegeEscalation"`
+							Capabilities             struct {
+								Drop []string `yaml:"drop"`
+							} `yaml:"capabilities"`
+						} `yaml:"securityContext"`
+						Resources struct {
+							Limits map[string]string `yaml:"limits"`
+						} `yaml:"resources"`
+					} `yaml:"containers"`
+				} `yaml:"spec"`
+			} `yaml:"template"`
+		} `yaml:"spec"`
+	}
+	jobs := func(t *testing.T, args ...string) map[string]job {
+		out, err := helmTemplate(t, hello, append([]string{"--show-only", "templates/smoke-job.yaml"}, args...)...)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]job{}
+		dec := yaml.NewDecoder(bytes.NewReader(out))
+		for {
+			var j job
+			if dec.Decode(&j) != nil {
+				break
+			}
+			got[j.Metadata.Annotations["argocd.argoproj.io/hook"]] = j
+		}
+		return got
+	}
+
+	got := jobs(t, "--set", "smokeCheck.revision=0123456789abcdef0123456789abcdef01234567", "--set", "spec.smoke.prompt=Say hi")
+	for phase, name := range map[string]string{"PostSync": "demo-hello-smoke", "SyncFail": "demo-hello-smoke-syncfail"} {
+		j, ok := got[phase]
+		if !ok {
+			t.Fatalf("no %s Job", phase)
+		}
+		s := j.Spec
+		c := s.Template.Spec.Containers[0]
+		env := map[string]string{}
+		for _, e := range c.Env {
+			env[e.Name] = e.Value
+		}
+		switch {
+		case j.Metadata.Name != name:
+			t.Errorf("%s: name %s", phase, j.Metadata.Name)
+		case j.Metadata.Annotations["argocd.argoproj.io/hook-delete-policy"] != "BeforeHookCreation,HookSucceeded":
+			t.Errorf("%s: delete policy %q", phase, j.Metadata.Annotations["argocd.argoproj.io/hook-delete-policy"])
+		case s.BackoffLimit == nil || *s.BackoffLimit > 1 || s.ActiveDeadlineSeconds == 0 || s.ActiveDeadlineSeconds > 600:
+			t.Errorf("%s: backoffLimit %v activeDeadlineSeconds %d", phase, s.BackoffLimit, s.ActiveDeadlineSeconds)
+		case len(s.PodFailurePolicy.Rules) == 0 || s.PodFailurePolicy.Rules[0].Action != "FailJob":
+			t.Errorf("%s: podFailurePolicy %+v", phase, s.PodFailurePolicy)
+		case s.Template.Spec.ServiceAccountName != "agent-smoke" || s.Template.Metadata.Labels["platform.agentic/component"] != "agent-smoke":
+			t.Errorf("%s: identity %s labels %v", phase, s.Template.Spec.ServiceAccountName, s.Template.Metadata.Labels)
+		case !s.Template.Spec.SecurityContext.RunAsNonRoot || s.Template.Spec.SecurityContext.SeccompProfile.Type != "RuntimeDefault":
+			t.Errorf("%s: pod securityContext %+v", phase, s.Template.Spec.SecurityContext)
+		case !c.SecurityContext.ReadOnlyRootFilesystem || c.SecurityContext.AllowPrivilegeEscalation == nil || *c.SecurityContext.AllowPrivilegeEscalation ||
+			len(c.SecurityContext.Capabilities.Drop) != 1 || c.SecurityContext.Capabilities.Drop[0] != "ALL":
+			t.Errorf("%s: container securityContext %+v", phase, c.SecurityContext)
+		case c.Resources.Limits["memory"] == "" || c.Resources.Limits["cpu"] == "":
+			t.Errorf("%s: limits %v", phase, c.Resources.Limits)
+		case !strings.Contains(c.Image, "@sha256:"):
+			t.Errorf("%s: image %s is not pinned by digest", phase, c.Image)
+		case env["PHASE"] != phase || env["AGENT_NAME"] != "demo-hello" || env["AGENT_PATH"] != "agents/demo/hello" ||
+			env["REVISION"] != "0123456789abcdef0123456789abcdef01234567" || env["SMOKE_PROMPT"] != "Say hi":
+			t.Errorf("%s: env %v", phase, env)
+		}
+	}
+
+	if out, err := helmTemplate(t, hello, "--set", "smokeCheck.enabled=false"); err != nil || bytes.Contains(out, []byte("kind: Job")) {
+		t.Errorf("smokeCheck.enabled=false: err %v, still renders a Job", err)
+	}
+
+	// A long <team>-<agent> still gives Job names within the 63-character job-name label.
+	long := jobs(t, "--set", "metadata.name="+strings.Repeat("a", 55))
+	for phase, j := range long {
+		if n := len(j.Metadata.Name); n > 63 {
+			t.Errorf("%s: name %s is %d characters", phase, j.Metadata.Name, n)
+		}
 	}
 }

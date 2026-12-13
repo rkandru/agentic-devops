@@ -1,0 +1,98 @@
+{{- /*
+Post-sync smoke check: two Argo CD hook Jobs running src/agent-smoke.
+
+  <name>-smoke           PostSync: wait for the Agent to be Ready, ask the
+                         smoke prompt, comment on the PR. Fails the sync
+                         operation if the agent fails. Nothing is rolled back.
+  <name>-smoke-syncfail  SyncFail: runs when the sync itself failed (e.g. the
+                         model key's ExternalSecret is Degraded), so the PR
+                         still hears why. Always exits 0.
+
+Neither can wedge the Application: each has activeDeadlineSeconds, a
+podFailurePolicy that fails at once on a verdict (exit 1) or bad config
+(exit 3), and at most one retry for anything else (an evicted pod). A Job that
+succeeded is deleted; a failed one stays for `kubectl logs` until the next sync
+replaces it (BeforeHookCreation).
+*/ -}}
+{{- if .Values.smokeCheck.enabled }}
+{{- $name := include "kagent-agent.name" . -}}
+{{- /* Job names must fit the 63-character job-name label with "-smoke-syncfail". */ -}}
+{{- $base := $name -}}
+{{- if gt (len $name) 47 -}}
+{{- $base = printf "%s-%s" (trunc 38 $name | trimSuffix "-") (sha256sum $name | trunc 8) -}}
+{{- end -}}
+{{- $s := .Values.smokeCheck -}}
+{{- range $phase := list "PostSync" "SyncFail" }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $base }}-smoke{{ if eq $phase "SyncFail" }}-syncfail{{ end }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "kagent-agent.labels" $ | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/hook: {{ $phase }}
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  backoffLimit: 1
+  activeDeadlineSeconds: {{ if eq $phase "SyncFail" }}{{ $s.syncFailDeadlineSeconds }}{{ else }}{{ $s.activeDeadlineSeconds }}{{ end }}
+  podFailurePolicy:
+    rules:
+      - action: FailJob
+        onExitCodes:
+          containerName: smoke
+          operator: In
+          values: [1, 3]
+  template:
+    metadata:
+      labels:
+        {{- include "kagent-agent.labels" $ | nindent 8 }}
+        platform.agentic/component: agent-smoke
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ $s.serviceAccount }}
+      automountServiceAccountToken: true
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: smoke
+          image: {{ $s.image }}
+          env:
+            - {name: PHASE, value: {{ $phase }}}
+            - {name: AGENT_NAME, value: {{ $name | quote }}}
+            - {name: AGENT_NAMESPACE, value: {{ $.Release.Namespace | quote }}}
+            - {name: AGENT_PATH, value: {{ printf "agents/%s/%s" $.Values.metadata.team $.Values.metadata.name | quote }}}
+            - {name: ARGOCD_APP, value: {{ printf "agent-%s" $name | quote }}}
+            - {name: SMOKE_PROMPT, value: {{ dig "smoke" "prompt" "" $.Values.spec | quote }}}
+            - {name: REVISION, value: {{ $s.revision | quote }}}
+            - {name: REPOSITORY, value: {{ $s.repository | quote }}}
+            - {name: KAGENT_URL, value: {{ $s.kagentURL | quote }}}
+            - {name: KAGENT_GRPC_ADDR, value: {{ $s.kagentGRPCAddr | quote }}}
+            - {name: READY_TIMEOUT_SECONDS, value: {{ $s.readyTimeoutSeconds | quote }}}
+            - {name: REPLY_TIMEOUT_SECONDS, value: {{ $s.replyTimeoutSeconds | quote }}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 64Mi}
+          volumeMounts:
+            - name: github
+              mountPath: /var/run/agent-smoke/github
+              readOnly: true
+      volumes:
+        # Optional: without the credential the check runs and skips the comment.
+        - name: github
+          secret:
+            secretName: {{ $s.githubSecret }}
+            optional: true
+{{- end }}
+{{- end }}
