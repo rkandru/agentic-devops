@@ -7,6 +7,7 @@
 //	agentspec teams [flags]
 //	agentspec catalog-info [flags] agents/<team>/<agent>[/agent.yaml]...
 //	agentspec render [flags] agents/<team>/<agent>
+//	agentspec write [flags] --op create|update|delete --team T --agent A ...
 package main
 
 import (
@@ -40,9 +41,10 @@ var commands = map[string]command{
 	"teams":        {"check catalog/teams.yaml against CODEOWNERS", runTeams},
 	"catalog-info": {"generate or check an agent's Backstage catalog-info.yaml", runCatalogInfo},
 	"render":       {"helm template an agent the way Argo CD renders it", runRender},
+	"write":        {"write or delete an agent's folder from Agent Spec JSON (Agent PR Workflow)", runWrite},
 }
 
-var order = []string{"validate", "paths", "tier", "teams", "catalog-info", "render"}
+var order = []string{"validate", "paths", "tier", "teams", "catalog-info", "render", "write"}
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
