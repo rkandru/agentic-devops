@@ -1,0 +1,28 @@
+# team-TEAM: members of team TEAM. Full control of their own folder
+# agents/TEAM/ in the KV v2 mount `secret`, and nothing else: no other team's
+# folder, nothing under platform/. Rendered per team in catalog/teams.yaml
+# (or `platform` and `demo` until that file exists) by scripts/openbao-configure.sh.
+path "secret/data/agents/TEAM/*" {
+  capabilities = ["create", "read", "update", "patch", "delete"]
+}
+
+path "secret/metadata/agents/TEAM/*" {
+  capabilities = ["read", "list", "delete"]
+}
+
+# Lets `bao kv list secret/agents/TEAM` show the folder itself.
+path "secret/metadata/agents/TEAM" {
+  capabilities = ["list"]
+}
+
+path "secret/delete/agents/TEAM/*" {
+  capabilities = ["update"]
+}
+
+path "secret/undelete/agents/TEAM/*" {
+  capabilities = ["update"]
+}
+
+path "secret/destroy/agents/TEAM/*" {
+  capabilities = ["update"]
+}

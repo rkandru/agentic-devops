@@ -1,0 +1,50 @@
+# External Secrets Operator (ticket 06). Values for the upstream
+# `external-secrets/external-secrets` chart, pinned in talos-homelab
+# apps/external-secrets.yaml. It materialises Kubernetes Secrets from OpenBao
+# (Vault at the company) through the `platform-secrets` ClusterSecretStore in
+# manifests/cluster-secret-store.yaml.
+#
+# The chart defaults are already restricted-PSA clean (non-root, read-only
+# root filesystem, all capabilities dropped, RuntimeDefault seccomp), so this
+# file only sizes the pods and turns off what the platform doesn't use.
+
+installCRDs: true
+
+# ESO's own RBAC lets it read and write Secrets in every namespace; what limits
+# where a team's ExternalSecret can land is the store's `conditions` (only the
+# listed namespaces may use it) and the agents AppProject.
+replicaCount: 1
+
+# Providers we don't use.
+bitwarden-sdk-server:
+  enabled: false
+
+# One OpenBao login per ESO reconcile is wasteful at refreshInterval 1h for
+# every agent; cache the Vault/OpenBao token between reconciles.
+vault:
+  enableTokenCache: true
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 48Mi
+  limits:
+    memory: 160Mi
+
+webhook:
+  create: true
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 96Mi
+
+certController:
+  create: true
+  resources:
+    requests:
+      cpu: 10m
+      memory: 32Mi
+    limits:
+      memory: 128Mi

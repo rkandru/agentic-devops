@@ -1,0 +1,141 @@
+# OpenBao on the homelab: the secret store Agent Onboarding draws from
+# (ticket 06). Values for the official `openbao/openbao` chart, pinned in
+# talos-homelab apps/openbao.yaml. At the company, Vault replaces this whole
+# file; see docs/runbooks/openbao.md "What changes at the company".
+#
+# SHAPE: one replica, integrated Raft storage, Shamir seal (manual unseal).
+# The company runs 3-replica HA Raft. Raft with 1 voter is the same storage
+# engine and the same snapshot/restore commands, so scaling up later is
+# `server.ha.replicas: 3` plus `bao operator raft join` on the new pods, not a
+# migration. The homelab can't afford 3 (2 nodes, the control plane tainted).
+#
+# TLS: no cert-manager on this cluster. scripts/openbao-tls.sh makes a private
+# CA and a server certificate and stores them as the `openbao-tls` Secret
+# (namespace openbao). The CA certificate also goes to ConfigMap `openbao-ca`
+# in external-secrets, which the ClusterSecretStore trusts.
+
+global:
+  tlsDisable: false      # https everywhere: listener, probes, BAO_ADDR
+
+injector:
+  enabled: false         # ESO is the only delivery path; no sidecar injection
+
+server:
+  # Pinned to the chart's appVersion on purpose: chart 0.30.8 = OpenBao v2.7.3.
+  image:
+    registry: quay.io
+    repository: openbao/openbao
+    tag: "2.7.3"
+
+  logLevel: info
+  logFormat: json
+
+  # OpenBao has no mlock (removed in 2.0), so it needs no capabilities and
+  # meets the `restricted` Pod Security level the namespace enforces.
+  statefulSet:
+    securityContext:
+      pod:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      container:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop: ["ALL"]
+
+  resources:
+    requests:
+      cpu: 50m
+      memory: 96Mi
+    limits:
+      memory: 256Mi
+
+  extraEnvironmentVars:
+    # The in-pod CLI (used by every scripts/openbao-*.sh) trusts the private CA.
+    BAO_CACERT: /openbao/tls/ca.crt
+
+  volumes:
+    - name: openbao-tls
+      secret:
+        secretName: openbao-tls
+        defaultMode: 0440
+    # The chart's start script copies the config to /tmp, and the root
+    # filesystem is read-only. scripts/openbao-snapshot.sh also stages Raft
+    # snapshots here on their way out of (or into) the pod.
+    - name: tmp
+      emptyDir:
+        sizeLimit: 256Mi
+  volumeMounts:
+    - name: openbao-tls
+      mountPath: /openbao/tls
+      readOnly: true
+    - name: tmp
+      mountPath: /tmp
+
+  dataStorage:
+    enabled: true
+    size: 1Gi              # local-path doesn't enforce it; Raft here is a few MB
+    storageClass: local-path
+
+  # Pod-level policy is Cilium (manifests/netpol-openbao.yaml), not the chart's
+  # Kubernetes NetworkPolicy.
+  networkPolicy:
+    enabled: false
+
+  standalone:
+    enabled: false
+
+  ha:
+    enabled: true
+    replicas: 1
+    raft:
+      enabled: true
+      setNodeId: true
+      config: |
+        ui = true
+
+        listener "tcp" {
+          address         = "[::]:8200"
+          cluster_address = "[::]:8201"
+          tls_cert_file   = "/openbao/tls/tls.crt"
+          tls_key_file    = "/openbao/tls/tls.key"
+          tls_min_version = "tls12"
+        }
+
+        storage "raft" {
+          path = "/openbao/data"
+        }
+
+        service_registration "kubernetes" {}
+
+        # Audit device declared in config, not through the API (OpenBao
+        # refuses API-created audit devices by default). JSON lines go to the
+        # container's stdout, so any pod-log shipper (Alloy -> Loki) picks
+        # them up with no extra volume. Secret values in the entries are
+        # HMAC-SHA256'd by OpenBao, never logged in the clear.
+        audit "file" "stdout" {
+          description = "Audit log to container stdout for the log shipper"
+          options {
+            file_path = "/dev/stdout"
+          }
+        }
+    disruptionBudget:
+      enabled: false       # one replica; a PDB would only block node drains
+
+  # The UI and API are reached by port-forward only (runbook). No Ingress,
+  # no HTTPRoute: nothing outside the cluster talks to OpenBao.
+  ingress:
+    enabled: false
+
+ui:
+  enabled: false           # the main Service already serves the UI on 8200
+
+# S3 snapshots: the chart's CronJob agent (ghcr.io/openbao/openbao-snapshot-agent)
+# is the intended path once a bucket exists. Off until then; snapshots are
+# taken by scripts/openbao-snapshot.sh (docs/runbooks/openbao.md).
+snapshotAgent:
+  enabled: false

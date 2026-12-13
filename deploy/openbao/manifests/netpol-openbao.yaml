@@ -1,0 +1,56 @@
+# Default-deny for the openbao namespace. A pod that no policy selects has
+# unrestricted traffic (docs/PLATFORM-BUILD-NOTES.md step 2), so the selector
+# below is checked against the running pod's labels: the chart labels the
+# server `app.kubernetes.io/name: openbao` + `component: server`.
+# Verify with `kubectl get cep -n openbao` (ingress/egress enforcement: true).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: openbao
+  namespace: openbao
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: openbao
+      component: server
+  ingress:
+    # The External Secrets controller: the only in-cluster API client.
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: external-secrets
+            app.kubernetes.io/name: external-secrets
+      toPorts:
+        - ports: [{port: "8200", protocol: TCP}]
+    # Humans and the scripts/openbao-*.sh helpers, via
+    # `kubectl port-forward -n openbao svc/openbao 8200` (the kubelet's
+    # port-forward arrives from the node).
+    - fromEntities: [host, remote-node]
+      toPorts:
+        - ports: [{port: "8200", protocol: TCP}]
+    # Raft peers. Unused with one replica; kept so scaling to 3 needs no
+    # policy change.
+    - fromEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: openbao
+            component: server
+      toPorts:
+        - ports: [{port: "8201", protocol: TCP}]
+  egress:
+    # TokenReview for the Kubernetes auth method (it is how OpenBao checks the
+    # ESO ServiceAccount token), and the pod-label updates done by
+    # service_registration "kubernetes".
+    - toEntities: [kube-apiserver]
+    - toEndpoints:
+        - matchLabels:
+            app.kubernetes.io/name: openbao
+            component: server
+      toPorts:
+        - ports: [{port: "8201", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+          rules:
+            dns: [{matchPattern: "*"}]
