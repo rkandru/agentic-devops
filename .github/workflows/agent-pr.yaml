@@ -3,6 +3,9 @@
 name: agent-pr
 
 on:
+  push:
+    branches: [feat/agent-onboarding]
+    paths: [.github/workflows/agent-pr.yaml]
   workflow_dispatch:
     inputs:
       op:
