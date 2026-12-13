@@ -1,0 +1,23 @@
+# Agent PR Workflow (Agent Onboarding ticket 05). Skeleton while the
+# dispatch-from-a-branch route is checked; the real workflow follows.
+name: agent-pr
+
+on:
+  workflow_dispatch:
+    inputs:
+      op:
+        description: create, update or delete
+        required: true
+        type: choice
+        options: [create, update, delete]
+
+permissions: {}
+
+jobs:
+  noop:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - run: echo "skeleton"
