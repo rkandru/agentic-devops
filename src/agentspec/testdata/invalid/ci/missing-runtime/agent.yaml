@@ -1,0 +1,8 @@
+apiVersion: platform.agentic/v1
+kind: Agent
+metadata:
+  name: missing-runtime
+  team: ci
+spec:
+  description: Has no runtime
+  prompt: prompt.md

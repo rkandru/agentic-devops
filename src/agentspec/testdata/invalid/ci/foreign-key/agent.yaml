@@ -1,0 +1,13 @@
+apiVersion: platform.agentic/v1
+kind: Agent
+metadata:
+  name: foreign-key
+  team: ci
+spec:
+  description: Fails one validation rule
+  prompt: prompt.md
+  runtime: kagent
+  model:
+    provider: anthropic
+    name: claude-sonnet-5-5
+    keyRef: agents/platform/anthropic

@@ -1,0 +1,7 @@
+apiVersion: platform.agentic/v1
+kind: Runtime
+metadata: {name: codex}
+spec:
+  description: The shared codex runtime
+  harnessType: codex
+  requiresReview: false

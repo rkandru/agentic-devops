@@ -1,0 +1,25 @@
+# The example Agent Spec from the spec (.scratch/agent-onboarding/spec.md).
+apiVersion: platform.agentic/v1
+kind: Agent
+metadata:
+  name: jenkins-triage
+  team: ci
+spec:
+  description: Summarises failed Jenkins builds
+  runtime: kagent
+  model:
+    provider: anthropic
+    name: claude-sonnet-5-5
+    keyRef: agents/ci/anthropic
+  prompt: prompt.md
+  skills:
+    - central: {name: diagnosing-bugs, version: v1.2}
+    - git: {url: https://github.com/org/skills, commit: 2cfb071471b3677fb3a58693c9872b8c4a16f9ba, path: jenkins}
+  tools:
+    - server: jenkins-mcp
+      allow: [get_build, get_build_log]
+  externalServices: [artifactory-read]
+  limits:
+    monthlyBudgetUsd: 50
+  smoke:
+    prompt: "List the tools you can use."

@@ -1,0 +1,50 @@
+---
+# Source: kagent-agent/templates/prompt-configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ci-external-skill-prompt
+  namespace: kagent
+  labels:
+    platform.agentic/team: "ci"
+    platform.agentic/agent: "external-skill"
+    app.kubernetes.io/managed-by: kagent-agent-chart
+data:
+  prompt.md: |
+    You are external-skill. Answer briefly.
+
+    Say which tools you can use when asked.
+---
+# Source: kagent-agent/templates/agent.yaml
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: ci-external-skill
+  namespace: kagent
+  labels:
+    platform.agentic/team: "ci"
+    platform.agentic/agent: "external-skill"
+    app.kubernetes.io/managed-by: kagent-agent-chart
+spec:
+  harnessRef:
+    name: runtime-kagent
+  template:
+    inline:
+      description: "Uses a skill from an allowlisted external repo"
+      modelConfig:
+        name: default-model-config
+      systemPromptFrom:
+        name: ci-external-skill-prompt
+        key: prompt.md
+      skills:
+        - name: jenkins
+          source:
+            git:
+              url: "https://github.com/org/skills"
+              commit: "2cfb071471b3677fb3a58693c9872b8c4a16f9ba"
+            path: "tools/jenkins"
+        - name: skills
+          source:
+            git:
+              url: "https://github.com/org/skills.git"
+              commit: "2cfb071471b3677fb3a58693c9872b8c4a16f9ba"

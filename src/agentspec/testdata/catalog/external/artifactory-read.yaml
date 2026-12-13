@@ -1,0 +1,7 @@
+apiVersion: platform.agentic/v1
+kind: ExternalService
+metadata: {name: artifactory-read}
+spec:
+  description: Read artifacts from Artifactory
+  origin: https://artifactory.example.com
+  access: read

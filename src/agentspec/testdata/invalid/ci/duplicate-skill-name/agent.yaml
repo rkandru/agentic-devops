@@ -1,0 +1,12 @@
+apiVersion: platform.agentic/v1
+kind: Agent
+metadata:
+  name: duplicate-skill-name
+  team: ci
+spec:
+  description: Fails one validation rule
+  prompt: prompt.md
+  runtime: kagent
+  skills:
+    - central: {name: diagnosing-bugs, version: v1.0}
+    - git: {url: https://github.com/org/skills, commit: 2cfb071471b3677fb3a58693c9872b8c4a16f9ba, path: x/diagnosing-bugs}

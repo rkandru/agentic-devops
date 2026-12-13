@@ -1,0 +1,5 @@
+apiVersion: platform.agentic/v1
+kind: SkillSources
+sources:
+  - url: https://github.com/org/skills
+    approvedCommits: [2cfb071471b3677fb3a58693c9872b8c4a16f9ba]

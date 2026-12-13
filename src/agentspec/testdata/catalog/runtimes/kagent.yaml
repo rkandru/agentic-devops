@@ -1,0 +1,7 @@
+apiVersion: platform.agentic/v1
+kind: Runtime
+metadata: {name: kagent}
+spec:
+  description: The shared kagent runtime
+  harnessType: kagent
+  requiresReview: false

@@ -1,0 +1,38 @@
+---
+# Source: kagent-agent/templates/prompt-configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: demo-hello-prompt
+  namespace: kagent
+  labels:
+    platform.agentic/team: "demo"
+    platform.agentic/agent: "hello"
+    app.kubernetes.io/managed-by: kagent-agent-chart
+data:
+  prompt.md: |
+    You are hello. Answer briefly.
+
+    Say which tools you can use when asked.
+---
+# Source: kagent-agent/templates/agent.yaml
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: demo-hello
+  namespace: kagent
+  labels:
+    platform.agentic/team: "demo"
+    platform.agentic/agent: "hello"
+    app.kubernetes.io/managed-by: kagent-agent-chart
+spec:
+  harnessRef:
+    name: runtime-kagent
+  template:
+    inline:
+      description: "Says hello; the smallest possible agent on the default model"
+      modelConfig:
+        name: default-model-config
+      systemPromptFrom:
+        name: demo-hello-prompt
+        key: prompt.md

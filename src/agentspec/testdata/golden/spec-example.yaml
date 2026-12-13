@@ -1,0 +1,101 @@
+---
+# Source: kagent-agent/templates/prompt-configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ci-jenkins-triage-prompt
+  namespace: kagent
+  labels:
+    platform.agentic/team: "ci"
+    platform.agentic/agent: "jenkins-triage"
+    app.kubernetes.io/managed-by: kagent-agent-chart
+data:
+  prompt.md: |
+    You are jenkins-triage. Answer briefly.
+
+    Say which tools you can use when asked.
+---
+# Source: kagent-agent/templates/agent.yaml
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: ci-jenkins-triage
+  namespace: kagent
+  labels:
+    platform.agentic/team: "ci"
+    platform.agentic/agent: "jenkins-triage"
+    app.kubernetes.io/managed-by: kagent-agent-chart
+spec:
+  harnessRef:
+    name: runtime-kagent
+  egressPolicyRefs:
+    - name: artifactory-read
+  template:
+    inline:
+      description: "Summarises failed Jenkins builds"
+      modelConfig:
+        name: ci-jenkins-triage-model
+      systemPromptFrom:
+        name: ci-jenkins-triage-prompt
+        key: prompt.md
+      skills:
+        - name: diagnosing-bugs
+          source:
+            git:
+              url: "https://github.com/rkandru/agentic-devops"
+              commit: "6cd8d9c318182ea01857331f7cee7bc8b0740384"
+            path: "skills/diagnosing-bugs"
+        - name: jenkins
+          source:
+            git:
+              url: "https://github.com/org/skills"
+              commit: "2cfb071471b3677fb3a58693c9872b8c4a16f9ba"
+            path: "jenkins"
+      tools:
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: jenkins-mcp
+            tools:
+              - "get_build"
+              - "get_build_log"
+---
+# Source: kagent-agent/templates/model.yaml
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: ci-jenkins-triage-model
+  namespace: kagent
+  labels:
+    platform.agentic/team: "ci"
+    platform.agentic/agent: "jenkins-triage"
+    app.kubernetes.io/managed-by: kagent-agent-chart
+spec:
+  refreshInterval: 15m
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: platform-secrets
+  target:
+    name: ci-jenkins-triage-model
+    creationPolicy: Owner
+  data:
+    - secretKey: apiKey
+      remoteRef:
+        key: "agents/ci/anthropic"
+        property: apiKey
+---
+# Source: kagent-agent/templates/model.yaml
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: ci-jenkins-triage-model
+  namespace: kagent
+  labels:
+    platform.agentic/team: "ci"
+    platform.agentic/agent: "jenkins-triage"
+    app.kubernetes.io/managed-by: kagent-agent-chart
+spec:
+  provider: Anthropic
+  model: "claude-sonnet-5-5"
+  apiKeySecret: ci-jenkins-triage-model
+  apiKeySecretKey: apiKey

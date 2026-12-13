@@ -1,0 +1,3 @@
+apiVersion: platform.agentic/v1
+kind: Policy
+defaultBudgetCapUsd: 50

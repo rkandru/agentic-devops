@@ -1,0 +1,45 @@
+{{- $spec := .Values.spec -}}
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  {{- include "kagent-agent.metadata" (list $ "") | nindent 2 }}
+spec:
+  harnessRef:
+    name: {{ printf "%s%s" .Values.platform.harnessPrefix (required "spec.runtime is required" $spec.runtime) }}
+  {{- with $spec.externalServices }}
+  egressPolicyRefs:
+    {{- range . }}
+    - name: {{ . }}
+    {{- end }}
+  {{- end }}
+  template:
+    inline:
+      description: {{ required "spec.description is required" $spec.description | quote }}
+      modelConfig:
+        {{- if $spec.model }}
+        name: {{ include "kagent-agent.name" . }}-model
+        {{- else }}
+        name: {{ .Values.platform.defaultModelConfig }}
+        {{- end }}
+      systemPromptFrom:
+        name: {{ include "kagent-agent.name" . }}-prompt
+        key: prompt.md
+      {{- with $spec.skills }}
+      skills:
+        {{- range . }}
+        - {{ include "kagent-agent.skill" (list $ .) | indent 10 | trim }}
+        {{- end }}
+      {{- end }}
+      {{- with $spec.tools }}
+      tools:
+        {{- range . }}
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: {{ .server }}
+            tools:
+              {{- range .allow }}
+              - {{ . | quote }}
+              {{- end }}
+        {{- end }}
+      {{- end }}

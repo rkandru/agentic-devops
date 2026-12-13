@@ -1,0 +1,7 @@
+apiVersion: platform.agentic/v1
+kind: Runtime
+metadata: {name: byo}
+spec:
+  description: The shared byo runtime
+  harnessType: byo
+  requiresReview: true

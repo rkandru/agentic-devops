@@ -1,0 +1,11 @@
+apiVersion: platform.agentic/v1
+kind: Agent
+metadata:
+  name: unknown-central-skill
+  team: ci
+spec:
+  description: Fails one validation rule
+  prompt: prompt.md
+  runtime: kagent
+  skills:
+    - central: {name: summarising, version: v1.0}

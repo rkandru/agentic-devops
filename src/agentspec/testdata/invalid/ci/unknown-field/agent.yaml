@@ -1,0 +1,11 @@
+apiVersion: platform.agentic/v1
+kind: Agent
+metadata:
+  name: unknown-field
+  team: ci
+spec:
+  description: Fails one validation rule
+  prompt: prompt.md
+  runtime: kagent
+  tool:
+    - server: jenkins-mcp

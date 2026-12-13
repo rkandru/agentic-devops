@@ -1,0 +1,14 @@
+apiVersion: platform.agentic/v1
+kind: Agent
+metadata:
+  name: tool-allowlist
+  team: ci
+spec:
+  description: Reads builds and metrics, nothing else
+  runtime: kagent
+  prompt: prompt.md
+  tools:
+    - server: jenkins-mcp
+      allow: [get_build, get_build_log]
+    - server: grafana-mcp
+      allow: [query_prometheus]

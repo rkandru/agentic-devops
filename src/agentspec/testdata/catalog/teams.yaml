@@ -1,0 +1,6 @@
+apiVersion: platform.agentic/v1
+kind: Teams
+teams:
+  platform: {githubTeam: rkandru, secretPath: agents/platform, budgetCapUsd: 200}
+  demo:     {githubTeam: rkandru, secretPath: agents/demo,     budgetCapUsd: 50}
+  ci:       {githubTeam: rkandru, secretPath: agents/ci,       budgetCapUsd: 100}

@@ -1,0 +1,7 @@
+{{- $prompt := required "promptText is required (pass prompt.md as the promptText file parameter)" .Values.promptText -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  {{- include "kagent-agent.metadata" (list $ "-prompt") | nindent 2 }}
+data:
+  prompt.md: {{ regexReplaceAll "(?m)^ +$" ($prompt | toYaml | indent 2 | trim) "" }}

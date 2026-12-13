@@ -1,0 +1,11 @@
+apiVersion: platform.agentic/v1
+kind: Agent
+metadata:
+  name: unpinned-git-skill
+  team: ci
+spec:
+  description: Fails one validation rule
+  prompt: prompt.md
+  runtime: kagent
+  skills:
+    - git: {url: https://github.com/org/skills, commit: main, path: jenkins}

@@ -1,0 +1,14 @@
+apiVersion: platform.agentic/v1
+kind: McpServer
+metadata: {name: jenkins-mcp}
+spec:
+  description: Jenkins build tools
+  url: http://jenkins-mcp.agentic.svc.cluster.local:8000/mcp
+  protocol: STREAMABLE_HTTP
+  credential:
+    secretPath: platform/mcp/jenkins-mcp
+    header: Authorization
+  tools:
+    - {name: get_build, access: read}
+    - {name: get_build_log, access: read}
+    - {name: trigger_build, access: write}

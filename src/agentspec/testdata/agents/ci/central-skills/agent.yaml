@@ -1,0 +1,12 @@
+apiVersion: platform.agentic/v1
+kind: Agent
+metadata:
+  name: central-skills
+  team: ci
+spec:
+  description: Uses one git-published and one OCI-published central skill
+  runtime: kagent
+  prompt: prompt.md
+  skills:
+    - central: {name: diagnosing-bugs, version: v1.0}
+    - central: {name: triage, version: v1.0}

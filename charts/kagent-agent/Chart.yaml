@@ -1,0 +1,7 @@
+apiVersion: v2
+name: kagent-agent
+description: Renders one Agent Spec (agents/<team>/<agent>/agent.yaml) into kagent resources. The only chart for self-service agents (ADR 0012).
+type: application
+version: 0.1.0
+# The kagent release whose CRDs this chart renders for (api.kagent.dev/v1alpha3).
+appVersion: "1.0.0-alpha16"

@@ -1,0 +1,48 @@
+---
+# Source: kagent-agent/templates/prompt-configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ci-central-skills-prompt
+  namespace: kagent
+  labels:
+    platform.agentic/team: "ci"
+    platform.agentic/agent: "central-skills"
+    app.kubernetes.io/managed-by: kagent-agent-chart
+data:
+  prompt.md: |
+    You are central-skills. Answer briefly.
+
+    Say which tools you can use when asked.
+---
+# Source: kagent-agent/templates/agent.yaml
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: ci-central-skills
+  namespace: kagent
+  labels:
+    platform.agentic/team: "ci"
+    platform.agentic/agent: "central-skills"
+    app.kubernetes.io/managed-by: kagent-agent-chart
+spec:
+  harnessRef:
+    name: runtime-kagent
+  template:
+    inline:
+      description: "Uses one git-published and one OCI-published central skill"
+      modelConfig:
+        name: default-model-config
+      systemPromptFrom:
+        name: ci-central-skills-prompt
+        key: prompt.md
+      skills:
+        - name: diagnosing-bugs
+          source:
+            git:
+              url: "https://github.com/rkandru/agentic-devops"
+              commit: "a544af123662c61ae0664b4d41457639d24ed7f1"
+            path: "skills/diagnosing-bugs"
+        - name: triage
+          source:
+            oci: "ghcr.io/rkandru/skills/triage@sha256:3333333333333333333333333333333333333333333333333333333333333333"

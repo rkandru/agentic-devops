@@ -1,0 +1,9 @@
+apiVersion: platform.agentic/v1
+kind: Agent
+metadata:
+  name: a-very-long-agent-name-that-pushes-the-cluster-name-past-63-chr
+  team: ci
+spec:
+  description: Fails one validation rule
+  prompt: prompt.md
+  runtime: kagent

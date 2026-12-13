@@ -1,0 +1,10 @@
+apiVersion: platform.agentic/v1
+kind: SkillIndex
+repo: https://github.com/rkandru/agentic-devops
+skills:
+  diagnosing-bugs:
+    v1.0: {commit: a544af123662c61ae0664b4d41457639d24ed7f1, path: skills/diagnosing-bugs}
+    v1.2: {commit: 6cd8d9c318182ea01857331f7cee7bc8b0740384, path: skills/diagnosing-bugs}
+  # Published to GHCR instead of read from git (contracts.md, open risk on skill sources).
+  triage:
+    v1.0: {oci: "ghcr.io/rkandru/skills/triage@sha256:3333333333333333333333333333333333333333333333333333333333333333"}

@@ -1,0 +1,13 @@
+apiVersion: platform.agentic/v1
+kind: Agent
+metadata:
+  name: own-key
+  team: ci
+spec:
+  description: Uses the ci team's own OpenAI key
+  runtime: kagent
+  model:
+    provider: openai
+    name: gpt-6-luna
+    keyRef: agents/ci/openai
+  prompt: prompt.md

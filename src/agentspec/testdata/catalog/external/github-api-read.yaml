@@ -1,0 +1,7 @@
+apiVersion: platform.agentic/v1
+kind: ExternalService
+metadata: {name: github-api-read}
+spec:
+  description: Read-only GitHub REST API
+  origin: https://api.github.com
+  access: read

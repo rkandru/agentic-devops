@@ -1,0 +1,38 @@
+{{- with .Values.spec.model }}
+{{- $providers := dict "anthropic" "Anthropic" "openai" "OpenAI" "gemini" "Gemini" "mistral" "Mistral" -}}
+{{- $provider := get $providers (toString .provider) -}}
+{{- if not $provider }}
+{{- fail (printf "model.provider %q is not one of anthropic, openai, gemini, mistral" (toString .provider)) }}
+{{- end }}
+{{- $keyRef := required "model.keyRef is required when model is set" .keyRef -}}
+{{- if not (hasPrefix (printf "agents/%s/" $.Values.metadata.team) $keyRef) }}
+{{- fail (printf "model.keyRef %s must be under agents/%s/" $keyRef $.Values.metadata.team) }}
+{{- end }}
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  {{- include "kagent-agent.metadata" (list $ "-model") | nindent 2 }}
+spec:
+  refreshInterval: {{ $.Values.platform.secretRefreshInterval }}
+  secretStoreRef:
+    kind: {{ $.Values.platform.secretStore.kind }}
+    name: {{ $.Values.platform.secretStore.name }}
+  target:
+    name: {{ include "kagent-agent.name" $ }}-model
+    creationPolicy: Owner
+  data:
+    - secretKey: {{ $.Values.platform.apiKeyProperty }}
+      remoteRef:
+        key: {{ $keyRef | quote }}
+        property: {{ $.Values.platform.apiKeyProperty }}
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  {{- include "kagent-agent.metadata" (list $ "-model") | nindent 2 }}
+spec:
+  provider: {{ $provider }}
+  model: {{ required "model.name is required" .name | quote }}
+  apiKeySecret: {{ include "kagent-agent.name" $ }}-model
+  apiKeySecretKey: {{ $.Values.platform.apiKeyProperty }}
+{{- end }}

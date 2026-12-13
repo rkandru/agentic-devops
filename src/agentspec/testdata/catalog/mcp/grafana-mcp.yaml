@@ -1,0 +1,14 @@
+apiVersion: platform.agentic/v1
+kind: McpServer
+metadata: {name: grafana-mcp}
+spec:
+  description: Read-only Grafana Cloud tools
+  url: http://grafana-mcp.agentic.svc.cluster.local:8000/mcp
+  protocol: STREAMABLE_HTTP
+  credential:
+    secretPath: platform/mcp/grafana-mcp
+    header: Authorization
+  tools:
+    - {name: query_prometheus, access: read}
+    - {name: query_loki_logs, access: read}
+    - {name: update_dashboard, access: write}

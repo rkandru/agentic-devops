@@ -1,0 +1,7 @@
+apiVersion: platform.agentic/v1
+kind: Runtime
+metadata: {name: claude}
+spec:
+  description: The shared claude runtime
+  harnessType: claude
+  requiresReview: false

@@ -1,0 +1,222 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/rkandru/agentic-devops/schemas/agent-spec.schema.json",
+  "title": "Agent Spec",
+  "description": "One agent onboarded through agents/<team>/<agent>/agent.yaml (ADR 0012). MCP servers, external services, runtimes and skills are picked by name from the Catalog.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "apiVersion",
+    "kind",
+    "metadata",
+    "spec"
+  ],
+  "properties": {
+    "apiVersion": {
+      "const": "platform.agentic/v1"
+    },
+    "kind": {
+      "const": "Agent"
+    },
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "team"
+      ],
+      "properties": {
+        "name": {
+          "description": "The agent's name. On the cluster the agent is <team>-<name>, at most 63 characters. Must match the agent's folder.",
+          "$ref": "#/$defs/dnsLabel"
+        },
+        "team": {
+          "description": "The owning team. Must be registered in catalog/teams.yaml and match the team folder.",
+          "$ref": "#/$defs/dnsLabel"
+        }
+      }
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "description",
+        "runtime",
+        "prompt"
+      ],
+      "properties": {
+        "description": {
+          "description": "What the agent does, in one sentence.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "runtime": {
+          "description": "A Catalog runtime (catalog/runtimes/<name>.yaml). byo always needs platform review.",
+          "$ref": "#/$defs/dnsLabel"
+        },
+        "model": {
+          "description": "Omit to use the platform default model (default-model-config). Set it to use your team's own key.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "provider",
+            "name",
+            "keyRef"
+          ],
+          "properties": {
+            "provider": {
+              "enum": [
+                "anthropic",
+                "openai",
+                "gemini",
+                "mistral"
+              ]
+            },
+            "name": {
+              "description": "The provider's model name.",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "keyRef": {
+              "description": "Vault/OpenBao path of the key, under agents/<team>/. The key is read from the path's apiKey property.",
+              "type": "string",
+              "pattern": "^agents/[a-z0-9-]+(/[A-Za-z0-9_.-]+)+$"
+            }
+          }
+        },
+        "prompt": {
+          "description": "The system prompt file, in the same folder as agent.yaml.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.md$"
+        },
+        "skills": {
+          "type": "array",
+          "maxItems": 50,
+          "items": {
+            "description": "Exactly one of central or git.",
+            "type": "object",
+            "additionalProperties": false,
+            "minProperties": 1,
+            "maxProperties": 1,
+            "properties": {
+              "central": {
+                "description": "A central skill version from catalog/skills.yaml.",
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "name",
+                  "version"
+                ],
+                "properties": {
+                  "name": {
+                    "$ref": "#/$defs/dnsLabel"
+                  },
+                  "version": {
+                    "type": "string",
+                    "pattern": "^v[0-9]+\\.[0-9]+$"
+                  }
+                }
+              },
+              "git": {
+                "description": "A skill in an allowlisted external repo (catalog/skill-sources.yaml), pinned to a commit. Its name is the last segment of path, or the repo name.",
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "url",
+                  "commit"
+                ],
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "pattern": "^https://[^\\s]+$"
+                  },
+                  "commit": {
+                    "description": "A full 40-character commit SHA; branches and tags are refused.",
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{40}$"
+                  },
+                  "path": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_.-]+(/[A-Za-z0-9_.-]+)*$",
+                    "maxLength": 1024
+                  }
+                }
+              }
+            }
+          }
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "server",
+              "allow"
+            ],
+            "properties": {
+              "server": {
+                "description": "A Catalog MCP server (catalog/mcp/<server>.yaml).",
+                "$ref": "#/$defs/dnsLabel"
+              },
+              "allow": {
+                "description": "The tools this agent may call. Explicit: there is no 'all tools'.",
+                "type": "array",
+                "minItems": 1,
+                "uniqueItems": true,
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            }
+          }
+        },
+        "externalServices": {
+          "description": "Catalog external services (catalog/external/<service>.yaml) the agent may reach directly.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/dnsLabel"
+          }
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "monthlyBudgetUsd": {
+              "description": "Declared monthly model spend. Over the cap in catalog/policy.yaml needs platform review.",
+              "type": "number",
+              "minimum": 0
+            }
+          }
+        },
+        "smoke": {
+          "description": "Optional post-sync check.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "prompt"
+          ],
+          "properties": {
+            "prompt": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 2000
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "dnsLabel": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 63,
+      "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+    }
+  }
+}

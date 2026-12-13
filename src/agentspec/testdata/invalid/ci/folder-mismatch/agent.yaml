@@ -1,0 +1,9 @@
+apiVersion: platform.agentic/v1
+kind: Agent
+metadata:
+  name: folder-mismatch-other
+  team: ci
+spec:
+  description: Fails one validation rule
+  prompt: prompt.md
+  runtime: kagent

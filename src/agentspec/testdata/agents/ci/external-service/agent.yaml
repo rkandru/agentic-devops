@@ -1,0 +1,10 @@
+apiVersion: platform.agentic/v1
+kind: Agent
+metadata:
+  name: external-service
+  team: ci
+spec:
+  description: Reads GitHub and Artifactory directly
+  runtime: claude
+  prompt: prompt.md
+  externalServices: [github-api-read, artifactory-read]

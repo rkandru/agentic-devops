@@ -1,0 +1,31 @@
+# The chart is driven by three inputs, which Argo CD passes in from elsewhere in
+# the repo (see README.md):
+#   valueFiles:      agents/<team>/<agent>/agent.yaml   -> metadata, spec
+#                    catalog/skills.yaml                -> repo, skills
+#   fileParameters:  promptText = agents/<team>/<agent>/prompt.md
+# Nothing below is meant to be set by a developer.
+
+# From the Agent Spec.
+metadata: {}
+spec: {}
+
+# From catalog/skills.yaml (the central SkillIndex).
+repo: ""
+skills: {}
+
+# The system prompt text, from prompt.md.
+promptText: ""
+
+# Platform settings; the same keys on the homelab and at the company.
+platform:
+  # Used when the Agent Spec has no model.
+  defaultModelConfig: default-model-config
+  # ESO store for team model keys (OpenBao on the homelab, Vault at the company).
+  secretStore:
+    kind: ClusterSecretStore
+    name: platform-secrets
+  # Property under keyRef that holds the key, and the key in the rendered Secret.
+  apiKeyProperty: apiKey
+  secretRefreshInterval: 15m
+  # Catalog runtime <name> is the Harness runtime-<name>.
+  harnessPrefix: runtime-

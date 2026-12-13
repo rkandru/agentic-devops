@@ -1,0 +1,12 @@
+apiVersion: platform.agentic/v1
+kind: Agent
+metadata:
+  name: external-skill
+  team: ci
+spec:
+  description: Uses a skill from an allowlisted external repo
+  runtime: kagent
+  prompt: prompt.md
+  skills:
+    - git: {url: https://github.com/org/skills, commit: 2cfb071471b3677fb3a58693c9872b8c4a16f9ba, path: tools/jenkins}
+    - git: {url: https://github.com/org/skills.git, commit: 2cfb071471b3677fb3a58693c9872b8c4a16f9ba}

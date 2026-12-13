@@ -1,0 +1,78 @@
+---
+# Source: kagent-agent/templates/prompt-configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ci-own-key-prompt
+  namespace: kagent
+  labels:
+    platform.agentic/team: "ci"
+    platform.agentic/agent: "own-key"
+    app.kubernetes.io/managed-by: kagent-agent-chart
+data:
+  prompt.md: |
+    You are own-key. Answer briefly.
+
+    Say which tools you can use when asked.
+---
+# Source: kagent-agent/templates/agent.yaml
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: ci-own-key
+  namespace: kagent
+  labels:
+    platform.agentic/team: "ci"
+    platform.agentic/agent: "own-key"
+    app.kubernetes.io/managed-by: kagent-agent-chart
+spec:
+  harnessRef:
+    name: runtime-kagent
+  template:
+    inline:
+      description: "Uses the ci team's own OpenAI key"
+      modelConfig:
+        name: ci-own-key-model
+      systemPromptFrom:
+        name: ci-own-key-prompt
+        key: prompt.md
+---
+# Source: kagent-agent/templates/model.yaml
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: ci-own-key-model
+  namespace: kagent
+  labels:
+    platform.agentic/team: "ci"
+    platform.agentic/agent: "own-key"
+    app.kubernetes.io/managed-by: kagent-agent-chart
+spec:
+  refreshInterval: 15m
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: platform-secrets
+  target:
+    name: ci-own-key-model
+    creationPolicy: Owner
+  data:
+    - secretKey: apiKey
+      remoteRef:
+        key: "agents/ci/openai"
+        property: apiKey
+---
+# Source: kagent-agent/templates/model.yaml
+apiVersion: api.kagent.dev/v1alpha3
+kind: ModelConfig
+metadata:
+  name: ci-own-key-model
+  namespace: kagent
+  labels:
+    platform.agentic/team: "ci"
+    platform.agentic/agent: "own-key"
+    app.kubernetes.io/managed-by: kagent-agent-chart
+spec:
+  provider: OpenAI
+  model: "gpt-6-luna"
+  apiKeySecret: ci-own-key-model
+  apiKeySecretKey: apiKey

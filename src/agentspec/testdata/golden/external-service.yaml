@@ -1,0 +1,41 @@
+---
+# Source: kagent-agent/templates/prompt-configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ci-external-service-prompt
+  namespace: kagent
+  labels:
+    platform.agentic/team: "ci"
+    platform.agentic/agent: "external-service"
+    app.kubernetes.io/managed-by: kagent-agent-chart
+data:
+  prompt.md: |
+    You are external-service. Answer briefly.
+
+    Say which tools you can use when asked.
+---
+# Source: kagent-agent/templates/agent.yaml
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: ci-external-service
+  namespace: kagent
+  labels:
+    platform.agentic/team: "ci"
+    platform.agentic/agent: "external-service"
+    app.kubernetes.io/managed-by: kagent-agent-chart
+spec:
+  harnessRef:
+    name: runtime-claude
+  egressPolicyRefs:
+    - name: github-api-read
+    - name: artifactory-read
+  template:
+    inline:
+      description: "Reads GitHub and Artifactory directly"
+      modelConfig:
+        name: default-model-config
+      systemPromptFrom:
+        name: ci-external-service-prompt
+        key: prompt.md

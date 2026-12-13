@@ -1,0 +1,52 @@
+---
+# Source: kagent-agent/templates/prompt-configmap.yaml
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ci-tool-allowlist-prompt
+  namespace: kagent
+  labels:
+    platform.agentic/team: "ci"
+    platform.agentic/agent: "tool-allowlist"
+    app.kubernetes.io/managed-by: kagent-agent-chart
+data:
+  prompt.md: |
+    You are tool-allowlist. Answer briefly.
+
+    Say which tools you can use when asked.
+---
+# Source: kagent-agent/templates/agent.yaml
+apiVersion: api.kagent.dev/v1alpha3
+kind: Agent
+metadata:
+  name: ci-tool-allowlist
+  namespace: kagent
+  labels:
+    platform.agentic/team: "ci"
+    platform.agentic/agent: "tool-allowlist"
+    app.kubernetes.io/managed-by: kagent-agent-chart
+spec:
+  harnessRef:
+    name: runtime-kagent
+  template:
+    inline:
+      description: "Reads builds and metrics, nothing else"
+      modelConfig:
+        name: default-model-config
+      systemPromptFrom:
+        name: ci-tool-allowlist-prompt
+        key: prompt.md
+      tools:
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: jenkins-mcp
+            tools:
+              - "get_build"
+              - "get_build_log"
+        - mcp:
+            server:
+              kind: RemoteMCPServer
+              name: grafana-mcp
+            tools:
+              - "query_prometheus"
