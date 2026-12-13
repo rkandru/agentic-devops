@@ -26,6 +26,9 @@ platform:
     name: platform-secrets
   # Property under keyRef that holds the key, and the key in the rendered Secret.
   apiKeyProperty: apiKey
-  secretRefreshInterval: 15m
+  # How often ESO re-reads a team's key: the longest a rotated key takes to
+  # reach the agent's Secret (kagent then rebuilds the agent by itself; see
+  # docs/runbooks/model-keys.md). One read per agent per interval.
+  secretRefreshInterval: 1m
   # Catalog runtime <name> is the Harness runtime-<name>.
   harnessPrefix: runtime-

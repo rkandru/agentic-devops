@@ -68,7 +68,7 @@ metadata:
     platform.agentic/agent: "jenkins-triage"
     app.kubernetes.io/managed-by: kagent-agent-chart
 spec:
-  refreshInterval: 15m
+  refreshInterval: 1m
   secretStoreRef:
     kind: ClusterSecretStore
     name: platform-secrets

@@ -170,6 +170,11 @@ func TestChartRefusesBadInput(t *testing.T) {
 	}{
 		{"name over 63", []string{"--set", "metadata.name=" + strings.Repeat("a", 60)}, "<team>-<agent> must be at most 63"},
 		{"foreign keyRef", []string{"--set", "spec.model.provider=openai", "--set", "spec.model.name=x", "--set", "spec.model.keyRef=agents/platform/k"}, "must be under agents/demo/"},
+		{"keyRef climbing out with ..", []string{"--set", "spec.model.provider=openai", "--set", "spec.model.name=x", "--set", "spec.model.keyRef=agents/demo/../platform/k"}, "must be under agents/demo/"},
+		{"keyRef with a . segment", []string{"--set", "spec.model.provider=openai", "--set", "spec.model.name=x", "--set", "spec.model.keyRef=agents/demo/./k"}, "must be under agents/demo/"},
+		{"keyRef with an empty segment", []string{"--set", "spec.model.provider=openai", "--set", "spec.model.name=x", "--set", "spec.model.keyRef=agents/demo//k"}, "must be under agents/demo/"},
+		{"keyRef that is only the team folder", []string{"--set", "spec.model.provider=openai", "--set", "spec.model.name=x", "--set", "spec.model.keyRef=agents/demo/"}, "must be under agents/demo/"},
+		{"keyRef of a team with the same prefix", []string{"--set", "spec.model.provider=openai", "--set", "spec.model.name=x", "--set", "spec.model.keyRef=agents/demo2/k"}, "must be under agents/demo/"},
 		{"unknown provider", []string{"--set", "spec.model.provider=acme", "--set", "spec.model.name=x", "--set", "spec.model.keyRef=agents/demo/k"}, `model.provider "acme" is not one of`},
 		{"unknown central skill", []string{"--set", "spec.skills[0].central.name=nope", "--set", "spec.skills[0].central.version=v1.0"}, "central skill nope v1.0 is not in catalog/skills.yaml"},
 		{"unquoted SHA in skills.yaml", []string{"--set", "spec.skills[0].central.name=triage", "--set", "spec.skills[0].central.version=v1.0", "--set", "skills.triage.v1\\.0.commit=1234"}, "commit must be a quoted 40-character SHA"},

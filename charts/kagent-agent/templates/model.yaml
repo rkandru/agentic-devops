@@ -5,7 +5,16 @@
 {{- fail (printf "model.provider %q is not one of anthropic, openai, gemini, mistral" (toString .provider)) }}
 {{- end }}
 {{- $keyRef := required "model.keyRef is required when model is set" .keyRef -}}
-{{- if not (hasPrefix (printf "agents/%s/" $.Values.metadata.team) $keyRef) }}
+{{- /* Same rule as agentspec validate (spec.KeyUnderTeam): agents/<team>/<name>,
+     no empty, "." or ".." segments. A second gate in case a spec skips CI;
+     ESO's one identity can read every team's path, so this check and CI are
+     what keep a team to its own keys (docs/runbooks/model-keys.md). */}}
+{{- $prefix := printf "agents/%s/" $.Values.metadata.team -}}
+{{- $keyOK := and $.Values.metadata.team (hasPrefix $prefix $keyRef) (ne $keyRef $prefix) -}}
+{{- range splitList "/" (trimPrefix $prefix $keyRef) }}
+{{- if or (eq . "") (eq . ".") (eq . "..") }}{{ $keyOK = false }}{{ end }}
+{{- end }}
+{{- if not $keyOK }}
 {{- fail (printf "model.keyRef %s must be under agents/%s/" $keyRef $.Values.metadata.team) }}
 {{- end }}
 apiVersion: external-secrets.io/v1
