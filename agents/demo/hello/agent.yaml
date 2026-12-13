@@ -4,13 +4,10 @@ metadata:
   name: hello
   team: demo
 spec:
-  description: Fixture agent for ticket 04's update test (temporary description)
+  description: Fixture agent for ticket 01's Argo CD path check; says hello on the default model
   runtime: kagent
   prompt: prompt.md
   limits:
     monthlyBudgetUsd: 5
   smoke:
     prompt: Say hello in one short sentence.
-  tools:
-    - server: grafana-mcp
-      allow: [check_datasources_health]
