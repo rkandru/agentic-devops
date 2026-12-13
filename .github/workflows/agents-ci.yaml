@@ -117,6 +117,8 @@ jobs:
           BASE_REF: ${{ github.event.pull_request.base.ref }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
+          # No -e: every check runs and is recorded; the last step fails the job.
+          set +e
           set -uo pipefail
           out="$RUNNER_TEMP/agents-ci"
           changed="$out/changed.txt"
@@ -125,7 +127,7 @@ jobs:
           mkdir -p "$out/before" "$out/after"
           zw=$'​'
           # Text from the PR goes into code blocks; break any fence inside it.
-          fenced() { printf '```%s\n' "$1"; sed "s/\`\`\`/\`${zw}\`\`/g" "$2" | head -c "${3:-20000}"; printf '\n```\n'; }
+          fenced() { printf '```%s\n' "$1"; sed "s/\`\`\`/\`${zw}\`\`/g" "$2" | head -c "${3:-20000}" | awk 1; printf '```\n'; }
           result() { if [ "$1" = 0 ]; then echo pass; else echo "**FAIL**"; fi; }
           label_ok='^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
           failed=0 guard=0 validate=0 render=0 info=0 teams=0
