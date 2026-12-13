@@ -98,7 +98,7 @@ func Validate(f *File, schema *Schema, cat *catalog.Catalog) []Problem {
 		}
 	}
 	if m := s.Spec.Model; m != nil && m.KeyRef != "" {
-		if !keyUnderTeam(m.KeyRef, team) {
+		if !KeyUnderTeam(m.KeyRef, team) {
 			add("spec.model.keyRef", "%q must be under your team's path agents/%s/", m.KeyRef, team)
 		}
 	}
@@ -182,9 +182,9 @@ func Validate(f *File, schema *Schema, cat *catalog.Catalog) []Problem {
 	return ps
 }
 
-// keyUnderTeam reports whether keyRef is agents/<team>/<something>, with no
+// KeyUnderTeam reports whether keyRef is agents/<team>/<something>, with no
 // empty, "." or ".." segments.
-func keyUnderTeam(keyRef, team string) bool {
+func KeyUnderTeam(keyRef, team string) bool {
 	rest, ok := strings.CutPrefix(keyRef, "agents/"+team+"/")
 	if !ok || team == "" || rest == "" {
 		return false

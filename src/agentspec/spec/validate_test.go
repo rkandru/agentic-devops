@@ -120,8 +120,8 @@ func TestKeyUnderTeam(t *testing.T) {
 		{"agents/ci//x", "ci", false},
 		{"agents//x", "", false},
 	} {
-		if got := keyUnderTeam(tc.keyRef, tc.team); got != tc.want {
-			t.Errorf("keyUnderTeam(%q, %q) = %v, want %v", tc.keyRef, tc.team, got, tc.want)
+		if got := KeyUnderTeam(tc.keyRef, tc.team); got != tc.want {
+			t.Errorf("KeyUnderTeam(%q, %q) = %v, want %v", tc.keyRef, tc.team, got, tc.want)
 		}
 	}
 }

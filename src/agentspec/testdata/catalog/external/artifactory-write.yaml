@@ -1,0 +1,7 @@
+apiVersion: platform.agentic/v1
+kind: ExternalService
+metadata: {name: artifactory-write}
+spec:
+  description: Publish artifacts to Artifactory (a write service, for the Risk Tier tests)
+  origin: https://artifactory.example.com
+  access: write

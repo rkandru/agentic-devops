@@ -2,9 +2,10 @@
 // and the builder agent cannot disagree (ADR 0012).
 //
 //	agentspec validate [flags] agents/<team>/<agent>/agent.yaml...
-//	agentspec tier          (ticket 03)
-//	agentspec teams         (ticket 03)
-//	agentspec catalog-info  (ticket 03)
+//	agentspec paths [flags] [changed-path...]
+//	agentspec tier [flags] [changed-path...]
+//	agentspec teams [flags]
+//	agentspec catalog-info [flags] agents/<team>/<agent>[/agent.yaml]...
 package main
 
 import (
@@ -16,6 +17,7 @@ import (
 
 	"github.com/rkandru/agentic-devops/src/agentspec/catalog"
 	"github.com/rkandru/agentic-devops/src/agentspec/spec"
+	"github.com/rkandru/agentic-devops/src/agentspec/tier"
 )
 
 // Exit codes: 0 ok, 1 the input is invalid, 2 usage or setup error.
@@ -32,12 +34,13 @@ type command struct {
 
 var commands = map[string]command{
 	"validate":     {"check Agent Specs against the schema and the Catalog", runValidate},
-	"tier":         {"print the Risk Tier of a change (not built yet: ticket 03)", notBuilt("tier", "03")},
-	"teams":        {"check catalog/teams.yaml against CODEOWNERS (not built yet: ticket 03)", notBuilt("teams", "03")},
-	"catalog-info": {"generate an agent's Backstage catalog-info.yaml (not built yet: ticket 03)", notBuilt("catalog-info", "03")},
+	"paths":        {"check a change's paths against the agent path guard", runPaths},
+	"tier":         {"print the Risk Tier of a change, with its reasons", runTier},
+	"teams":        {"check catalog/teams.yaml against CODEOWNERS", runTeams},
+	"catalog-info": {"generate or check an agent's Backstage catalog-info.yaml", runCatalogInfo},
 }
 
-var order = []string{"validate", "tier", "teams", "catalog-info"}
+var order = []string{"validate", "paths", "tier", "teams", "catalog-info"}
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -65,13 +68,6 @@ func usage(w io.Writer) {
 	fmt.Fprintln(w, "\ncommands:")
 	for _, name := range order {
 		fmt.Fprintf(w, "  %-13s %s\n", name, commands[name].summary)
-	}
-}
-
-func notBuilt(name, ticket string) func([]string, io.Writer, io.Writer) int {
-	return func(_ []string, _, stderr io.Writer) int {
-		fmt.Fprintf(stderr, "agentspec %s: not built yet (ticket %s)\n", name, ticket)
-		return exitUsage
 	}
 }
 
@@ -131,6 +127,9 @@ func runValidate(args []string, stdout, stderr io.Writer) int {
 			continue
 		}
 		problems := spec.Validate(f, schema, cat)
+		for _, w := range warnings(f) {
+			fmt.Fprintf(stdout, "%s: warning: %s\n", path, w)
+		}
 		if len(problems) == 0 {
 			fmt.Fprintf(stdout, "%s: ok (%s)\n", path, f.Spec.ClusterName())
 			continue
@@ -141,4 +140,17 @@ func runValidate(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	return code
+}
+
+// warnings are problems that do not make the Agent Spec invalid.
+func warnings(f *spec.File) []string {
+	var ws []string
+	if !tier.GitSkillsLoad {
+		for i, sk := range f.Spec.Spec.Skills {
+			if sk.Git != nil {
+				ws = append(ws, tier.GitSkillWarning(fmt.Sprintf("spec.skills[%d]", i), sk.Git.URL))
+			}
+		}
+	}
+	return ws
 }
