@@ -1,0 +1,7 @@
+apiVersion: platform.agentic/v1
+kind: ExternalService
+metadata: {name: github-api-read}
+spec:
+  description: Anonymous, read-only GitHub REST API (public repos, releases, issues). No credential, so rate-limited to 60 requests an hour.
+  origin: https://api.github.com
+  access: read

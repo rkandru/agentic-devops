@@ -1,0 +1,11 @@
+apiVersion: platform.agentic/v1
+kind: SkillIndex
+# Central skills (skills/<name>/), name -> version -> immutable artifact.
+# oci:    what the Agent loads: a digest-pinned image made by
+#         scripts/catalog-publish-skill.sh from the git tag skills/<name>/<version>.
+#         SKILL.md is at the image root, so there is no path.
+# commit: the tagged commit the image was built from (provenance only).
+repo: https://github.com/rkandru/agentic-devops
+skills:
+  diagnosing-bugs:
+    v1.0: {oci: ghcr.io/rkandru/agent-skills/diagnosing-bugs@sha256:f5775dd28b9b0af0e8c99b72f08c72f12e64ebd88753ddb29196ea72adad36b1, commit: 552d1e00fd2080a7ad4b03299053918c44cc484e}

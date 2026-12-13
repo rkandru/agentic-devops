@@ -1,0 +1,9 @@
+apiVersion: platform.agentic/v1
+kind: Teams
+# Registering a team is one DevOps PR that adds it here AND adds its
+# `/agents/<team>/` line to CODEOWNERS (`agentspec teams` checks they agree).
+# githubTeam is a GitHub user or `org/team` slug, as CODEOWNERS writes it
+# without the @. On the homelab both teams are the single owner rkandru.
+teams:
+  platform: {githubTeam: rkandru, secretPath: agents/platform, budgetCapUsd: 200}
+  demo:     {githubTeam: rkandru, secretPath: agents/demo,     budgetCapUsd: 50}

@@ -1,0 +1,27 @@
+{{- $docs := include "agent-catalog.load" (list . "catalog/runtimes/*.yaml" "Runtime") | fromYaml }}
+{{- range $docs.items }}
+{{- $type := required (printf "runtime %s: spec.harnessType is required" .metadata.name) .spec.harnessType }}
+{{- if not (has $type (list "kagent" "claude" "codex" "byo")) }}
+{{- fail (printf "runtime %s: harnessType %s is not kagent|claude|codex|byo" .metadata.name $type) }}
+{{- end }}
+{{- /* byo is a per-agent image under review, never a shared Harness. */}}
+{{- if ne $type "byo" }}
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: Harness
+metadata:
+  name: runtime-{{ .metadata.name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "agent-catalog.labels" "runtime" | nindent 4 }}
+  annotations:
+    platform.agentic/description: {{ .spec.description | quote }}
+spec:
+  {{ $type }}: {}
+  substrate:
+    workerPoolRef:
+      name: {{ $.Values.substrate.workerPool }}
+    snapshotPolicy:
+      location: {{ required "substrate.snapshotLocation is required (set it in the Argo Application)" $.Values.substrate.snapshotLocation | quote }}
+{{- end }}
+{{- end }}

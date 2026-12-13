@@ -1,0 +1,7 @@
+apiVersion: platform.agentic/v1
+kind: Runtime
+metadata: {name: kagent}
+spec:
+  description: kagent's own Go ADK runtime, the default for declarative agents
+  harnessType: kagent
+  requiresReview: false

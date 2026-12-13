@@ -45,15 +45,17 @@ spec:
   requiresReview: false             # true for byo
 ```
 
-`catalog/skills.yaml`: central skills, version → commit.
+`catalog/skills.yaml`: central skills, version → digest-pinned OCI image (decided by ticket 02, see below).
 ```yaml
 apiVersion: platform.agentic/v1
 kind: SkillIndex
 repo: https://github.com/rkandru/agentic-devops
 skills:
   diagnosing-bugs:
-    v1.0: {commit: <40-hex>, path: skills/diagnosing-bugs}
+    v1.0: {oci: ghcr.io/rkandru/agent-skills/diagnosing-bugs@sha256:<64-hex>, commit: <40-hex>}
 ```
+- `oci` is what the chart renders as `source.oci`. Images come from `scripts/catalog-publish-skill.sh` and have `SKILL.md` at the image root, so central entries have **no `path`** (if an entry ever has one, it is a path inside the image).
+- `commit` is provenance only: the commit tagged `skills/<name>/<version>` that the image was built from. The chart must not render it when `oci` is set.
 
 `catalog/skill-sources.yaml`: allowlisted external skill repos.
 ```yaml
@@ -80,7 +82,7 @@ kind: Policy
 defaultBudgetCapUsd: 50
 ```
 
-**Open risk on skill sources:** `agentic-devops` is a private repo, and kagent's `skills[].source.git` has no credential field. Ticket 02 checks how kagent fetches git skills (anonymously, or through some credential?). If it can't read a private repo, central skills are published as OCI artifacts to GHCR instead, and `skills.yaml` entries become `{oci: ghcr.io/...@sha256:...}`. Ticket 02 owns that decision and updates this file. Ticket 01's chart must support both `commit`+`path` and `oci` entries.
+**Skill sources (decided by ticket 02, 2026-12-13):** on kagent 1.0.0-alpha16 a `git` (or `s3`) skill is fetched inside the agent's golden runtime, which has no network even when the Agent has an EgressPolicy, so **every git skill fails the Agent** (golden actor crashes; public repos too). An `oci` skill is pulled by the Substrate worker with no registry credential, so it must be a **public** image. Central skills are therefore public GHCR images (`ghcr.io/rkandru/agent-skills/<name>`), see `catalog/README.md`. Ticket 01's chart keeps supporting `git` entries for external skills, but they cannot load until kagent fixes this; CI may warn on them.
 
 ## Names on the cluster
 

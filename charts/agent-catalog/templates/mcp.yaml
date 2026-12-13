@@ -1,0 +1,55 @@
+{{- $docs := include "agent-catalog.load" (list . "catalog/mcp/*.yaml" "McpServer") | fromYaml }}
+{{- range $docs.items }}
+{{- $name := .metadata.name }}
+{{- range .spec.tools }}
+{{- if not (has .access (list "read" "write")) }}
+{{- fail (printf "mcp %s: tool %s needs access: read|write" $name .name) }}
+{{- end }}
+{{- end }}
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: RemoteMCPServer
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "agent-catalog.labels" "mcp" | nindent 4 }}
+spec:
+  description: {{ .spec.description | quote }}
+  url: {{ .spec.url | quote }}
+  protocol: {{ default "STREAMABLE_HTTP" .spec.protocol }}
+  timeout: {{ $.Values.mcp.timeout }}
+  {{- with .spec.credential }}
+  headersFrom:
+    - name: {{ .header }}
+      valueFrom:
+        type: Secret
+        name: {{ $name }}-credential
+        key: value
+{{- if or (eq (toString $.Values.externalSecrets.enabled) "true") (and (eq (toString $.Values.externalSecrets.enabled) "auto") ($.Capabilities.APIVersions.Has "external-secrets.io/v1")) }}
+---
+# The credential stays with the Catalog entry: agents reference the
+# RemoteMCPServer, never this Secret.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: {{ $name }}-credential
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "agent-catalog.labels" "mcp" | nindent 4 }}
+spec:
+  refreshInterval: {{ $.Values.externalSecrets.refreshInterval }}
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: {{ $.Values.externalSecrets.store }}
+  target:
+    name: {{ $name }}-credential
+    creationPolicy: Owner
+  data:
+    - secretKey: value
+      remoteRef:
+        key: {{ required (printf "mcp %s: credential.secretPath is required" $name) .secretPath }}
+        property: value
+  {{- end }}
+  {{- end }}
+{{- end }}

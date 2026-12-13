@@ -1,0 +1,7 @@
+apiVersion: platform.agentic/v1
+kind: Runtime
+metadata: {name: claude}
+spec:
+  description: Claude Code (Agent SDK) harness, image pinned by the kagent install
+  harnessType: claude
+  requiresReview: false

@@ -1,0 +1,22 @@
+# Environment settings only. WHAT the Catalog holds comes from catalog/*.yaml
+# (reached through the `catalog` symlink to ../../catalog), never from values.
+
+# Shared runtime Harnesses (catalog/runtimes/*.yaml -> Harness runtime-<name>).
+substrate:
+  workerPool: kagent-default
+  # Where Substrate writes Snapshots. Must sit under the factory S3 user's
+  # factory-local/ prefix (deploy/kagent-install/iam-policy.json). Set by the
+  # Argo Application, since the bucket differs per environment.
+  snapshotLocation: ""
+
+# MCP server credentials (catalog/mcp/*.yaml spec.credential).
+externalSecrets:
+  # auto: render ExternalSecrets only once the cluster serves external-secrets.io/v1
+  # (Argo CD passes the cluster's API versions to Helm), so the Catalog syncs
+  # before External Secrets Operator lands. true: always (CI renders).
+  enabled: auto
+  store: platform-secrets        # ClusterSecretStore (OpenBao here, Vault at the company)
+  refreshInterval: 1h
+
+mcp:
+  timeout: 30s

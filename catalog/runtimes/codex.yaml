@@ -1,0 +1,7 @@
+apiVersion: platform.agentic/v1
+kind: Runtime
+metadata: {name: codex}
+spec:
+  description: OpenAI Codex harness, image pinned by the kagent install
+  harnessType: codex
+  requiresReview: false

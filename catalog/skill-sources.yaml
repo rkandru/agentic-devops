@@ -1,0 +1,12 @@
+apiVersion: platform.agentic/v1
+kind: SkillSources
+# External git repos a developer may take skills from, each pinned to a commit.
+# A commit not listed in approvedCommits makes the PR needs-platform-review;
+# DevOps adds it here once reviewed.
+#
+# Known gap (catalog/README.md): kagent 1.0.0-alpha16 fetches git skills inside
+# the agent's golden runtime, which has no network, so a git skill fails the
+# Agent until kagent fixes that. The allowlist is kept for when it does.
+sources:
+  - url: https://github.com/mattpocock/skills
+    approvedCommits: []

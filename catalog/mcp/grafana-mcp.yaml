@@ -1,0 +1,75 @@
+apiVersion: platform.agentic/v1
+kind: McpServer
+metadata: {name: grafana-mcp}
+spec:
+  description: Read-only Grafana Cloud tools (dashboards, datasources, Prometheus/Loki/Pyroscope queries, alerting, OnCall, incidents)
+  # Self-hosted mcp-grafana 1.3.0 in namespace agentic (talos-homelab apps/grafana-mcp.yaml),
+  # run with --disable-write: the server itself refuses writes.
+  url: http://grafana-mcp.agentic.svc.cluster.local:8000/mcp
+  protocol: STREAMABLE_HTTP
+  credential:
+    # OpenBao KV v2 mount "secret", property "value" = the whole header value
+    # ("Bearer <MCP_SERVER_TOKEN>"). Seeded by scripts/catalog-seed-secrets.sh.
+    secretPath: platform/mcp/grafana-mcp
+    header: Authorization
+  # The server's tools/list on 2026-12-13. Every tool reports readOnlyHint=true
+  # under --disable-write (grafana_api_request is GET-only), so all are read.
+  # A server change that adds a tool means a Catalog PR tagging it.
+  tools:
+    - {name: alerting_manage_routing,         access: read}
+    - {name: alerting_manage_rules,           access: read}
+    - {name: alerting_manage_silences,        access: read}
+    - {name: analyze_loki_labels,             access: read}
+    - {name: check_datasources_health,        access: read}
+    - {name: generate_deeplink,               access: read}
+    - {name: get_alert_group,                 access: read}
+    - {name: get_annotation_tags,             access: read}
+    - {name: get_annotations,                 access: read}
+    - {name: get_assertions,                  access: read}
+    - {name: get_current_oncall_users,        access: read}
+    - {name: get_dashboard_by_uid,            access: read}
+    - {name: get_dashboard_panel_queries,     access: read}
+    - {name: get_dashboard_property,          access: read}
+    - {name: get_dashboard_summary,           access: read}
+    - {name: get_datasource,                  access: read}
+    - {name: get_doc,                         access: read}
+    - {name: get_incident,                    access: read}
+    - {name: get_oncall_shift,                access: read}
+    - {name: get_panel_image,                 access: read}
+    - {name: get_plugin,                      access: read}
+    - {name: get_sift_analysis,               access: read}
+    - {name: get_sift_investigation,          access: read}
+    - {name: get_snapshot,                    access: read}
+    - {name: grafana_api_request,             access: read}
+    - {name: list_alert_groups,               access: read}
+    - {name: list_datasources,                access: read}
+    - {name: list_incident_custom_fields,     access: read}
+    - {name: list_incidents,                  access: read}
+    - {name: list_loki_label_names,           access: read}
+    - {name: list_loki_label_values,          access: read}
+    - {name: list_oncall_schedules,           access: read}
+    - {name: list_oncall_teams,               access: read}
+    - {name: list_oncall_users,               access: read}
+    - {name: list_prometheus_label_names,     access: read}
+    - {name: list_prometheus_label_values,    access: read}
+    - {name: list_prometheus_metric_metadata, access: read}
+    - {name: list_prometheus_metric_names,    access: read}
+    - {name: list_provisioning_repositories,  access: read}
+    - {name: list_pyroscope_label_names,      access: read}
+    - {name: list_pyroscope_label_values,     access: read}
+    - {name: list_pyroscope_profile_types,    access: read}
+    - {name: list_sift_investigations,        access: read}
+    - {name: list_snapshots,                  access: read}
+    - {name: query_loki_logs,                 access: read}
+    - {name: query_loki_patterns,             access: read}
+    - {name: query_loki_stats,                access: read}
+    - {name: query_prometheus,                access: read}
+    - {name: query_prometheus_histogram,      access: read}
+    - {name: query_pyroscope,                 access: read}
+    - {name: search_dashboards,               access: read}
+    - {name: search_docs,                     access: read}
+    - {name: search_folders,                  access: read}
+    - {name: search_plugin_information,       access: read}
+    - {name: suggest_loki_alloy_label_config, access: read}
+    - {name: user_info,                       access: read}
+    - {name: validate_provisioning_file,      access: read}

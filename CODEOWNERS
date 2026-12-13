@@ -1,0 +1,26 @@
+# Who must approve changes (needs branch protection "Require review from Code
+# Owners" on the default branch). Later lines win over earlier ones.
+#
+# DevOps (on the homelab: @rkandru) owns everything outside agents/, including
+# the Catalog, the charts, the schema, CI and this file.
+*                   @rkandru
+/catalog/           @rkandru
+/charts/            @rkandru
+/schemas/           @rkandru
+/.github/           @rkandru
+/CODEOWNERS         @rkandru
+
+# Central skills: each skill's owners plus DevOps review its PRs; a version is
+# the git tag skills/<name>/vX.Y on the reviewed commit (catalog/README.md).
+/skills/                    @rkandru
+/skills/diagnosing-bugs/    @rkandru
+
+# Agents. A folder of an unregistered team is DevOps-only. Registering a team
+# is one DevOps PR adding it to catalog/teams.yaml AND one line here:
+#   /agents/<team>/   @<githubTeam from teams.yaml> @<DevOps>
+# (`agentspec teams` checks the two agree). Agent PRs never touch this file.
+# On the homelab every team's githubTeam and DevOps are the same user, so each
+# line has one owner.
+/agents/            @rkandru
+/agents/platform/   @rkandru
+/agents/demo/       @rkandru

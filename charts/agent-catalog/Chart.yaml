@@ -1,0 +1,5 @@
+apiVersion: v2
+name: agent-catalog
+description: The Catalog's cluster resources (shared runtime Harnesses, MCP servers, external-service EgressPolicies), rendered straight from catalog/*.yaml.
+type: application
+version: 0.1.0

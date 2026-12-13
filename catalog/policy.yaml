@@ -1,0 +1,4 @@
+apiVersion: platform.agentic/v1
+kind: Policy
+# Cap on spec.limits.monthlyBudgetUsd for a team with no budgetCapUsd of its own.
+defaultBudgetCapUsd: 50

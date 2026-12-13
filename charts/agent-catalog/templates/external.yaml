@@ -1,0 +1,20 @@
+{{- $docs := include "agent-catalog.load" (list . "catalog/external/*.yaml" "ExternalService") | fromYaml }}
+{{- range $docs.items }}
+{{- if not (has .spec.access (list "read" "write")) }}
+{{- fail (printf "external %s: access must be read|write" .metadata.name) }}
+{{- end }}
+---
+apiVersion: api.kagent.dev/v1alpha3
+kind: EgressPolicy
+metadata:
+  name: {{ .metadata.name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "agent-catalog.labels" "external" | nindent 4 }}
+    platform.agentic/access: {{ .spec.access }}
+  annotations:
+    platform.agentic/description: {{ .spec.description | quote }}
+spec:
+  destinations:
+    - origin: {{ required (printf "external %s: spec.origin is required" .metadata.name) .spec.origin | quote }}
+{{- end }}

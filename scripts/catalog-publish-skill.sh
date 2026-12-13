@@ -50,4 +50,4 @@ digest="$(docker buildx imagetools inspect "${image}" --format '{{json .Manifest
 echo "pushed ${image} (${digest}) from ${tag} = ${commit}"
 echo "catalog/skills.yaml entry:"
 echo "  ${name}:"
-echo "    ${version}: {commit: ${commit}, path: skills/${name}, oci: ${registry}/${name}@${digest}}"
+echo "    ${version}: {oci: ${registry}/${name}@${digest}, commit: ${commit}}"
