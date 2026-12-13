@@ -13,4 +13,4 @@ spec:
     prompt: Say hello in one short sentence.
   tools:
     - server: grafana-mcp
-      allow: [check_datasources_health, generate_deeplink]
+      allow: [check_datasources_health]
