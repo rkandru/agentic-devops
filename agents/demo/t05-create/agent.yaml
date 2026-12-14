@@ -1,0 +1,11 @@
+apiVersion: platform.agentic/v1
+kind: Agent
+metadata:
+  name: t05-create
+  team: demo
+spec:
+  description: Ticket 05 live test agent
+  runtime: kagent
+  prompt: prompt.md
+  limits:
+    monthlyBudgetUsd: 5
