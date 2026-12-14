@@ -155,7 +155,7 @@ jobs:
               if agentspec render "$dir" > "$out/after/$team-$agent.yaml" 2>> "$out/render-errors.txt"; then
                 if [ -s "$out/after/$team-$agent.yaml" ]; then
                   kubeconform -strict -summary \
-                    -schema-location 'schemas/kubernetes/{{.ResourceKind}}-{{.ResourceAPIVersion}}.json' \
+                    -schema-location 'schemas/kubernetes/{{.ResourceKind}}{{.KindSuffix}}.json' \
                     -schema-location 'schemas/kagent/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
                     -schema-location 'schemas/external-secrets/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
                     "$out/after/$team-$agent.yaml" >> "$out/kubeconform.txt" 2>&1 || render=1
