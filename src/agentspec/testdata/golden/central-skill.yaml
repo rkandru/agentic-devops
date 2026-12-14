@@ -58,7 +58,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: smoke
-          image: ghcr.io/rkandru/agent-smoke@sha256:0e23a8e5e9aedc7277619db9da2e552c9d21f01b10da389eaded65523dc68f58
+          image: ghcr.io/rkandru/agent-smoke@sha256:e0ccc9193f5a54e59791d4c612bd799c9b7ac9d051489a5db4bda4f588238948
           env:
             - {name: PHASE, value: PostSync}
             - {name: AGENT_NAME, value: "ci-central-skills"}
@@ -134,7 +134,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: smoke
-          image: ghcr.io/rkandru/agent-smoke@sha256:0e23a8e5e9aedc7277619db9da2e552c9d21f01b10da389eaded65523dc68f58
+          image: ghcr.io/rkandru/agent-smoke@sha256:e0ccc9193f5a54e59791d4c612bd799c9b7ac9d051489a5db4bda4f588238948
           env:
             - {name: PHASE, value: SyncFail}
             - {name: AGENT_NAME, value: "ci-central-skills"}
