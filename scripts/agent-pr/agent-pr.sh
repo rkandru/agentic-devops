@@ -280,6 +280,27 @@ open_pr() {
   local url
   if ! gh api -X POST "repos/$GH_REPO/pulls" -f "title=$title" -f "head=$branch" -f "base=$base" \
       -F "body=@$body" > "$tmp/pr.json" 2> "$tmp/gh.err"; then
+    if [ "${TOKEN_MODE:-}" = github-token ] && grep -q 'not permitted to create or approve pull requests' "$tmp/gh.err"; then
+      # The repo setting "Allow GitHub Actions to create and approve pull
+      # requests" is off. Keep the branch; a person opens the PR (which also
+      # starts agents-ci, unlike a GITHUB_TOKEN PR).
+      local compare="$server/$GH_REPO/compare/$base...$branch?expand=1"
+      echo "::error title=agent-pr: open the pull request by hand::GitHub Actions may not create pull requests on this repo. The branch $branch is pushed: open $compare with the title and body below, or use the agent-pr-writer App."
+      echo "Title: $title"
+      untrusted "$body"
+      {
+        echo "## Agent PR Workflow: branch pushed, pull request not opened"
+        echo
+        echo "GitHub Actions may not create pull requests on this repo (the setting *Allow GitHub Actions to create and approve pull requests* is off)."
+        echo "Open [the pull request]($compare) from \`$branch\` into \`$base\` by hand, titled \`$title\`, with this body:"
+        echo
+        echo '````markdown'
+        cat "$body"
+        echo '````'
+      } | summary
+      [ -n "${GITHUB_OUTPUT:-}" ] && echo "branch=$branch" >> "$GITHUB_OUTPUT"
+      exit 1
+    fi
     git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
       push --quiet origin --delete "$branch" > /dev/null 2>&1 || true
     refuse "Could not open the pull request; the branch was deleted again." "$tmp/gh.err"

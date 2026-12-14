@@ -79,6 +79,7 @@ case "$1 $2" in
   "api --paginate") if [ -f "$FAKE/open.json" ]; then cat "$FAKE/open.json"; else echo '[]'; fi ;;
   "api users/"*) echo '{"id":41898282,"login":"github-actions[bot]"}' ;;
   "api -X")
+    if [ -f "$FAKE/no-actions-prs" ]; then echo "gh: GitHub Actions is not permitted to create or approve pull requests. (HTTP 403)" >&2; exit 1; fi
     for a in "$@"; do
       case "$a" in
         body=@*) cp "${a#body=@}" "$FAKE/pr-body.md" ;;
@@ -212,6 +213,13 @@ grep -qx 'pr_url=https://github.com/o/r/pull/101' "$C/output" && ok || bad "no p
 
 name="github-token mode notes the CI gap"; fresh; TOKEN_MODE=github-token; run open; expect_rc 0
 grep -qF 'GitHub does not start agents-ci' "$C/pr-body.md" && ok || bad "no note"
+
+name="github-token mode, Actions may not open PRs"; fresh; TOKEN_MODE=github-token; touch "$C/no-actions-prs"; run open; expect_rc 1
+  expect_out "open the pull request by hand"; expect_out "/compare/main...agent/demo-t05-create-abc123?expand=1"
+  [ "$(branches)" = agent/demo-t05-create-abc123 ] && ok || bad "branch not kept: $(branches)"
+  grep -qF 'requested by `user:default/jdoe`' "$C/summary.md" && ok || bad "summary lacks the body"
+name="app mode, PR refused: branch deleted"; fresh; TOKEN_MODE=app; touch "$C/no-actions-prs"; run open; expect_rc 1
+  expect_out "Could not open the pull request; the branch was deleted again"; [ -z "$(branches)" ] && ok || bad "branch left: $(branches)"
 
 name="create of an existing agent"; fresh; IN_AGENT=hello; IN_SPEC_JSON='{"spec":{"description":"x","runtime":"kagent"}}'; run open; expect_rc 1
   expect_out "agent demo/hello already exists"; expect_nothing_opened
