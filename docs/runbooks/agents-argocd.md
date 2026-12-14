@@ -105,3 +105,34 @@ kubectl -n kagent get agent <team>-<agent> -o json | jq '.status.conditions[] | 
 
 - AppProject `agents` and Application `agent-demo-hello` are applied by hand (`agent-demo-hello` exactly as the ApplicationSet template renders it). The ApplicationSet is committed to talos-homelab `feat/agent-onboarding` but **not applied**: applying it is the user's call. The ApplicationSet controller itself is already running. argo-cd chart 10.1.2 always deploys it, and the old `applicationSet.enabled: false` was a no-op (talos-homelab PR #2 removes it).
 - To hand over: `kubectl apply -f apps/agents-applicationset.yaml` from the talos-homelab branch, or merge it so root applies it. Then check that `agent-demo-hello` has an `ownerReference` to ApplicationSet `agents` and no `platform.agentic/handover` label.
+
+## Smoke check (ticket 07)
+
+Every agent's chart renders two Argo CD hook Jobs (`charts/kagent-agent/templates/smoke-job.yaml`). Both run `ghcr.io/rkandru/agent-smoke` (`src/agent-smoke`) as ServiceAccount `agent-smoke`:
+
+| Job | Hook | What it does | Exit |
+|---|---|---|---|
+| `<team>-<agent>-smoke` | PostSync | Waits up to 5 min for the Agent to be `Ready` at its current generation and revision, read twice in a row. If `spec.smoke.prompt` is set, it opens a Session as user `agent-smoke`, sends the prompt over A2A (`POST /agents/kagent/<name>`, JSON-RPC), requires a non-empty answer that is not an error, and deletes the Session. Then it comments on the pull request. | 1 on failure: the sync **operation** fails. Nothing is rolled back. |
+| `<team>-<agent>-smoke-syncfail` | SyncFail | Runs when the sync itself failed, e.g. the model key's ExternalSecret was Degraded. It reports the Agent's conditions (`ResolvedRefs=False ... secret <name>-model not found`). It does not overwrite a PostSync result for the same commit. | Always 0 |
+
+**What it needs** (all platform-owned, in `charts/agent-catalog`):
+- ServiceAccount, Role and RoleBinding `agent-smoke`. It can get, list and watch `agents.api.kagent.dev` in `kagent`, and nothing else. Check with `kubectl auth can-i --list -n kagent --as=system:serviceaccount:kagent:agent-smoke`.
+- CiliumNetworkPolicy `agent-smoke`, the only egress the Job has: the API server, kagent-controller:8083, DNS, and api.github.com:443. No ingress.
+- ExternalSecret `agent-smoke-github`, from OpenBao `platform/agent-smoke/github`. It holds either `token` (a fine-grained PAT with Pull requests: write on agentic-devops) or `appId` + `privateKey` (a GitHub App installed on the repo; the Job mints installation tokens limited to `pull_requests: write` on this one repo). Store it with `scripts/agent-smoke-github-credential.sh app <id> <key.pem>` or `... token`. Without it, the Job logs the result, skips the comment, and still passes or fails on the check.
+- The synced commit, from Helm parameter `smokeCheck.revision=$ARGOCD_APP_REVISION` on the Application. Argo CD substitutes build-environment variables into Helm parameters. Without it, the Job logs `no synced revision was passed`.
+
+**The comment:** one sticky comment per agent per pull request (marker `<!-- agent-smoke:kagent/<name> -->`). A re-run edits it. The Job finds the PR with `GET /repos/{repo}/commits/{sha}/pulls`; if the token can't read commits, it looks for a matching `merge_commit_sha` among recently closed PRs. It comments only if the PR changed `agents/<team>/<agent>/`. A chart or Catalog PR that re-syncs every agent therefore gets no comments.
+
+**Bounds** (finding 15): `activeDeadlineSeconds` is 600 for PostSync and 120 for SyncFail. A `podFailurePolicy` fails the Job at once on exit 1 (verdict) or 3 (bad configuration). Anything else (an evicted pod) gets at most one retry (`backoffLimit: 1`). Delete policy is `BeforeHookCreation,HookSucceeded`: a failed Job stays for `kubectl -n kagent logs job/<name>-smoke` until the next sync replaces it. After a PostSync failure, Argo also runs the SyncFail Job (that is how SyncFail hooks work). Automated sync retries (limit 5) re-run the hook each time.
+
+**Where to look:**
+- Argo CD UI: the Application's *Last Sync* shows `Failed` with `one or more synchronization tasks completed unsuccessfully`, and the hook Job is in the resource tree. Click it for its logs; the last log line is `smoke check result` with `summary` and `detail`.
+- On the PR: the comment headed *Agent smoke check passed/failed: `<name>`*.
+
+**Health and "Degraded".** Argo CD excludes hook resources from Application health (v3.4.4 `controller/health.go`), so a failed smoke Job marks the sync failed, not the app Degraded. The app is Degraded when a real resource is, e.g. the ExternalSecret of a missing key (Argo's built-in ExternalSecret check). We deliberately add **no Lua health check for `Agent`**:
+- reporting a not-yet-Ready Agent as `Progressing` holds the sync. PostSync hooks never run, and an Agent that never becomes Ready wedges the Application until someone terminates the operation (finding 15 again);
+- reporting `ResolvedRefs=False` as `Degraded` races the ESO Secret on a new agent's first sync and fails syncs that would have succeeded seconds later.
+
+If an ongoing health signal is wanted, the safe subset is `Degraded` only for `Ready=False` with reason `GoldenActorCrashed`, and `Healthy` otherwise. Add it to talos-homelab `argocd/values.yaml` `configs.cm."resource.customizations.health.api.kagent.dev_Agent"`; that is user-gated.
+
+**Recovery if a hook holds a sync:** the deadline should end it. If a Job's pod is stuck `Terminating` (seen on 2026-12-14 while worker-1 was overloaded: the Job sat at `FailureTarget` waiting for its pod, and the operation waited on the Job), run `kubectl -n kagent delete pod <pod> --grace-period=0 --force`. The operation then completes and the automated retry continues. Don't delete the Job in a loop (finding 15).
