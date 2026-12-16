@@ -1,0 +1,17 @@
+apiVersion: platform.agentic/v1
+kind: McpServer
+metadata: {name: agent-builder}
+spec:
+  description: The platform's agent builder (list the Catalog, read, draft and validate an Agent Spec, open the agent PR through the Agent PR Workflow)
+  # Platform component deploy/agent-builder (Agent Onboarding ticket 09),
+  # docs/runbooks/agent-builder.md. No credential: the server holds its own
+  # GitHub App and callers present none.
+  url: http://agent-builder.agent-builder.svc.cluster.local:8080/mcp
+  protocol: STREAMABLE_HTTP
+  tools:
+    - {name: list_catalog,     access: read}
+    - {name: get_agent_spec,   access: read}
+    - {name: draft_agent_spec, access: read}
+    - {name: validate,         access: read}
+    # Dispatches the Agent PR Workflow, which opens a pull request.
+    - {name: open_pr,          access: write}

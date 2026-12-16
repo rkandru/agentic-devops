@@ -1,0 +1,186 @@
+# The agent-builder MCP server (Agent Onboarding ticket 09,
+# docs/runbooks/agent-builder.md). A platform component, synced by the Argo
+# CD Application `agent-builder` (talos-homelab apps/agent-builder.yaml). Its
+# Catalog entry is catalog/mcp/agent-builder.yaml, which the agent-catalog
+# Application renders as RemoteMCPServer kagent/agent-builder.
+#
+# It reads the repo anonymously (public) at BRANCH and holds one credential:
+# the builder GitHub App, which it uses only to mint actions:write tokens for
+# this repo and dispatch the Agent PR Workflow. The server starts without it;
+# open_pr then says the credential is missing.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agent-builder
+  labels:
+    app.kubernetes.io/part-of: agentic-devops
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: agent-builder
+  namespace: agent-builder
+automountServiceAccountToken: false
+---
+# The builder App's credential, from OpenBao secret/platform/agent-builder/github
+# (properties appId and privateKey), written by scripts/agent-builder-app-wizard.sh.
+# Until that exists this ExternalSecret is not Ready (the Application shows
+# Degraded) and open_pr returns "no GitHub credential".
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: agent-builder-github
+  namespace: agent-builder
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: platform-secrets
+  target:
+    name: agent-builder-github
+    creationPolicy: Owner
+  dataFrom:
+    - extract:
+        key: platform/agent-builder/github
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-builder
+  namespace: agent-builder
+  labels:
+    app.kubernetes.io/name: agent-builder
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent-builder
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent-builder
+    spec:
+      serviceAccountName: agent-builder
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        # Lets uid 65532 read the mounted credential (mode 0440, group fsGroup).
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: agent-builder
+          image: ghcr.io/rkandru/agent-builder@sha256:2fd9a8f96696a5e6ea67d8662baa640068577c71423c73440d9c94495e0624bd
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: REPO
+              value: rkandru/agentic-devops
+            # The branch the builder reads (Catalog, agents) and dispatches the
+            # workflow from, and the PRs' base branch. main after the merge.
+            - name: BRANCH
+              value: feat/agent-onboarding
+            - name: WORKFLOW
+              value: agent-pr.yaml
+            - name: SNAPSHOT_TTL
+              value: 30s
+            - name: WORK_DIR
+              value: /work
+            - name: GITHUB_CREDENTIAL_DIR
+              value: /secrets/github
+            # When agentgateway (or another proxy) authenticates callers, name
+            # the header it sets to the user here; it then overrides the
+            # requester argument. Unset: requester is the caller's claim.
+            - name: REQUESTER_HEADER
+              value: ""
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 20
+          resources:
+            requests: {cpu: 20m, memory: 32Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - {name: github, mountPath: /secrets/github, readOnly: true}
+            - {name: work, mountPath: /work}
+      volumes:
+        - name: github
+          secret:
+            secretName: agent-builder-github
+            optional: true
+            defaultMode: 0440
+        - name: work
+          emptyDir:
+            sizeLimit: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-builder
+  namespace: agent-builder
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: agent-builder
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+---
+# Default-deny both ways. In: kagent's controller (tool discovery), Substrate's
+# egress proxy (an agent's tool calls leave the sandbox through atenet-egress),
+# and the node (kubelet probes). Out: DNS, and GitHub over 443 (codeload for
+# the repo archive, api for the dispatch).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: agent-builder
+  namespace: agent-builder
+spec:
+  endpointSelector:
+    matchLabels:
+      app.kubernetes.io/name: agent-builder
+  enableDefaultDeny:
+    ingress: true
+    egress: true
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kagent
+            app.kubernetes.io/name: kagent
+            app.kubernetes.io/component: controller
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: ate-system
+            app: atenet-egress
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+    - fromEntities: [host, remote-node]
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports: [{port: "53", protocol: UDP}, {port: "53", protocol: TCP}]
+          rules:
+            dns: [{matchPattern: "*"}]
+    - toFQDNs:
+        - matchName: codeload.github.com
+        - matchName: api.github.com
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
