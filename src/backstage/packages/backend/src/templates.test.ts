@@ -139,7 +139,7 @@ describe.each(templates)('%s', (name, op) => {
     const inputs = t.spec.steps[0].input.workflowInputs;
     expect(Object.keys(inputs).sort()).toEqual([...OP_INPUTS[op]].sort());
     expect(inputs.op).toBe(op);
-    expect(inputs.requester).toBe('${{ user.entityRef }}');
+    expect(inputs.requester).toBe('${{ user.ref }}');
     const declared = Object.keys(workflow.on.workflow_dispatch.inputs);
     for (const k of Object.keys(inputs)) expect(declared).toContain(k);
     for (const k of Object.keys(inputs).filter(

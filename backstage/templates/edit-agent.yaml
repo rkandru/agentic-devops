@@ -192,7 +192,7 @@ spec:
           base_sha: ${{ parameters.base_sha }}
           spec_json: ${{ parameters.spec_json }}
           prompt: ${{ parameters.prompt }}
-          requester: ${{ user.entityRef }}
+          requester: ${{ user.ref }}
           base_branch: feat/agent-onboarding
           dry_run: ${{ 'true' if parameters.dry_run else 'false' }}
 

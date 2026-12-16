@@ -70,7 +70,7 @@ spec:
           team: ${{ parameters.team }}
           agent: ${{ parameters.agent }}
           base_sha: ${{ parameters.base_sha }}
-          requester: ${{ user.entityRef }}
+          requester: ${{ user.ref }}
           base_branch: feat/agent-onboarding
           dry_run: ${{ 'true' if parameters.dry_run else 'false' }}
 

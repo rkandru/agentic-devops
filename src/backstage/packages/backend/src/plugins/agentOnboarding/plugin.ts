@@ -28,6 +28,9 @@ import {
   DefaultGithubCredentialsProvider,
   ScmIntegrations,
 } from '@backstage/integration';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 import express from 'express';
 import Router from 'express-promise-router';
 import { parse } from 'yaml';
@@ -81,6 +84,25 @@ export function githubFileReader(
   };
 }
 
+/**
+ * Local development only (never when NODE_ENV=production): read a git
+ * checkout on disk instead of GitHub (agentPlatform.devLocalRepoDir). The
+ * SHA is computed like git's blob SHA.
+ */
+export function localFileReader(dir: string): ReadRepoFile {
+  const root = path.resolve(dir);
+  return async p => {
+    const file = path.resolve(root, p);
+    if (!file.startsWith(`${root}${path.sep}`) || !fs.existsSync(file)) {
+      return undefined;
+    }
+    const sha = execFileSync('git', ['hash-object', file], {
+      encoding: 'utf8',
+    }).trim();
+    return { sha, text: fs.readFileSync(file, 'utf8') };
+  };
+}
+
 export async function readAgent(
   cfg: AgentPlatformConfig,
   read: ReadRepoFile,
@@ -129,7 +151,13 @@ export default createBackendPlugin({
       },
       async init({ config, httpRouter, httpAuth, userInfo }) {
         const cfg = readAgentPlatformConfig(config);
-        const read = githubFileReader(cfg, ScmIntegrations.fromConfig(config));
+        const devDir = config.getOptionalString(
+          'agentPlatform.devLocalRepoDir',
+        );
+        const read =
+          devDir && process.env.NODE_ENV !== 'production'
+            ? localFileReader(devDir)
+            : githubFileReader(cfg, ScmIntegrations.fromConfig(config));
         const router = Router();
         router.use(express.json());
         router.get('/agents/:team/:agent', async (req, res) => {
