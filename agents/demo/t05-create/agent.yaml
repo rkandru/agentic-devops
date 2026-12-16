@@ -8,4 +8,4 @@ spec:
   runtime: kagent
   prompt: prompt.md
   limits:
-    monthlyBudgetUsd: 5
+    monthlyBudgetUsd: 7
