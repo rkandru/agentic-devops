@@ -9875,6 +9875,7 @@ __metadata:
     "@backstage/plugin-scaffolder": "npm:^1.41.0"
     "@backstage/plugin-scaffolder-react": "npm:^3.0.0"
     "@backstage/plugin-search": "npm:^1.8.0"
+    "@backstage/plugin-signals-react": "npm:^0.0.28"
     "@backstage/plugin-user-settings": "npm:^0.9.9"
     "@backstage/ui": "npm:^0.20.0"
     "@material-ui/core": "npm:^4.12.2"

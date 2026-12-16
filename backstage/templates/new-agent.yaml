@@ -36,7 +36,7 @@ spec:
           ui:field: AgentTeamPicker
         agent:
           title: Agent name
-          description: On the cluster the agent is <team>-<name>, at most 63 characters.
+          description: On the cluster the agent is `<team>-<name>`, at most 63 characters.
           type: string
           minLength: 1
           pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
@@ -109,7 +109,7 @@ spec:
       properties:
         useTeamKey:
           title: Use my team's own model key
-          description: Off uses the platform default model. On needs a key your team stored in OpenBao/Vault under agents/<team>/ (never in this form).
+          description: Off uses the platform default model. On needs a key your team stored in OpenBao/Vault under `agents/<team>/` (never in this form).
           type: boolean
           default: false
         monthlyBudgetUsd:
@@ -145,10 +145,10 @@ spec:
                   maxLength: 200
                 modelKeyRef:
                   title: Key path
-                  description: Vault/OpenBao path of the key, under agents/<team>/. The key is read from its apiKey property.
+                  description: Vault/OpenBao path of the key, under `agents/<team>/`. The key is read from its apiKey property.
                   type: string
                   pattern: '^agents/[a-z0-9-]+(/[A-Za-z0-9_.-]+)+$'
-    - title: Review
+    - title: Agent Spec
       required: [spec_json]
       properties:
         spec_json:
