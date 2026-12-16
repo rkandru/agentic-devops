@@ -29,7 +29,7 @@ Then repeat the upgrade and these templates on the company's Backstage.
 - **Route** `GET /api/agent-onboarding/agents/:team/:agent` (`plugins/agentOnboarding/plugin.ts`): spec, prompt, blob SHA, `canManage`; GitHub App contents read; names checked; dev-only local reader.
 - **Permission** (`modules/permission/extensions.ts`, `agentPlatform/config.ts`): conditional `scaffolder.action.execute` (see the runbook).
 - **Frontend** (`packages/app/src/modules/agentOnboarding/`): six field extensions, the agent card with Edit/Decommission; `modules/signals`: no-op signal API (every entity page crashed without it, a ticket 11 leftover).
-- **Image** `ghcr.io/rkandru/backstage-agents@IMAGE_DIGEST` in `deploy/backstage/values-homelab.yaml`.
+- **Image** `ghcr.io/rkandru/backstage-agents@sha256:c2fefecd4af7f49a4cff8e5dd5e876e3756b01c1a84d3e4ab88d987eb7123d4b (tag `1.57.0-d0f43e0`; Trivy 0 CRITICAL on both platforms, HIGH 50 OS + 24 npm, untriaged as in ticket 11)` in `deploy/backstage/values-homelab.yaml`.
 - **Runbook**: `docs/runbooks/backstage.md` *Agent front door*.
 
 ## Evidence (local: image's Backstage 1.57, Postgres 18, guest sign-in in a local-only config, Catalog/agents from files)
