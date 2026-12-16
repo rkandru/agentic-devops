@@ -51,6 +51,12 @@ catalog:
           timeout: {minutes: 5}
           initialDelay: {seconds: 15}
 
+# Agent Onboarding (ticket 08). The branch is the one Argo CD deploys agents
+# from; the Agent PR Workflow is dispatched on it and opens PRs into it.
+agentPlatform:
+  repoUrl: https://github.com/${GITHUB_ORG}/agentic-devops
+  branch: ${GITHUB_BRANCH}
+
 # Read-only Argo CD (modules/argocd/readOnly.ts). Until the Argo CD account
 # `backstage` exists and its token is in OpenBao, ARGOCD_TOKEN is unset and
 # the Argo CD tab shows an error instead of data.

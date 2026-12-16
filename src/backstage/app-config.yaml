@@ -57,6 +57,17 @@ catalog:
     - allow: [Component, System, API, Resource, Location, Domain, Group, User]
   locations: []
 
+# Agent Onboarding (ticket 08): read by the permission hook, the catalog
+# module and the agent-onboarding route (packages/backend/src/modules/agentPlatform/config.ts).
+# The templates hard-code the same repo, workflow and branch; the policy
+# refuses a dispatch that differs.
+agentPlatform:
+  repoUrl: https://github.com/rkandru/agentic-devops
+  branch: feat/agent-onboarding
+  workflowId: agent-pr.yaml
+  teamGroupPrefix: team-
+  catalogOwner: group:default/devops
+
 permission:
   enabled: true
   platform:

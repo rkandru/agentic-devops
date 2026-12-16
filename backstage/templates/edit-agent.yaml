@@ -1,0 +1,211 @@
+# Edit agent (Agent Onboarding ticket 08). Loaded only from this repo
+# (app-config catalog.locations, rules: [{allow: [Template]}]).
+#
+# It writes no files: its one step dispatches the Agent PR Workflow
+# (.github/workflows/agent-pr.yaml; docs/runbooks/agent-pr-workflow.md),
+# which writes agents/<team>/<agent>/ and opens the pull request. The
+# permission policy (packages/backend/src/modules/permission/extensions.ts)
+# allows this dispatch only with the repo, workflow, ref and base branch
+# below, requester = the signed-in user, and team = one of
+# the user's teams (or the user is in DevOps). The workflow checks the
+# dispatcher and base_sha again; CODEOWNERS requires the team's review.
+#
+# Form fields follow schemas/agent-spec.schema.json (patterns, lengths,
+# enums); src/backstage/packages/backend/src/templates.test.ts fails when
+# they drift. After feat/agent-onboarding merges, change
+# feat/agent-onboarding to main here and in agentPlatform.branch.
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: edit-agent
+  title: Edit agent
+  description: "Change an agent: the form opens with the live Agent Spec. Opens a pull request with only the fields you changed."
+  tags: [ai-agent, kagent]
+spec:
+  owner: group:default/devops
+  type: ai-agent
+  parameters:
+    - title: Agent
+      required: [team, agent, base_sha, description, runtime, prompt]
+      properties:
+        team:
+          title: Team
+          description: The owning team (registered in catalog/teams.yaml). Its group owns the agent in Backstage.
+          type: string
+          minLength: 1
+          pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+          maxLength: 63
+          ui:field: AgentTeamPicker
+          ui:readonly: true
+        agent:
+          title: Agent name
+          description: On the cluster the agent is <team>-<name>, at most 63 characters.
+          type: string
+          minLength: 1
+          pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+          maxLength: 63
+          ui:readonly: true
+        base_sha:
+          title: Agent Spec version (git blob SHA)
+          description: The agent.yaml you started from. If it changed since, the workflow refuses the edit as stale.
+          type: string
+          pattern: '^[0-9a-f]{40}$'
+          ui:readonly: true
+        promptFile:
+          title: Prompt file
+          type: string
+          pattern: '^[A-Za-z0-9_-][A-Za-z0-9_.-]*\.md$'
+          ui:widget: hidden
+        description:
+          title: Description
+          description: What the agent does, in one sentence.
+          type: string
+          minLength: 1
+          maxLength: 500
+        runtime:
+          title: Runtime
+          description: A Catalog runtime (catalog/runtimes). byo always needs platform review.
+          type: string
+          minLength: 1
+          pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+          maxLength: 63
+          ui:field: AgentRuntimePicker
+        prompt:
+          title: System prompt
+          description: Written to the agent's prompt file as you type it.
+          type: string
+          minLength: 1
+          ui:widget: textarea
+          ui:options:
+            rows: 12
+    - title: Tools, services and skills
+      properties:
+        tools:
+          title: MCP tools
+          description: Pick a Catalog MCP server, then the tools the agent may call. Only read tools keep the agent low-risk.
+          type: array
+          items:
+            type: object
+            required: [server, allow]
+            properties:
+              server:
+                type: string
+                minLength: 1
+                pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+                maxLength: 63
+              allow:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items:
+                  type: string
+                  minLength: 1
+          ui:field: AgentToolsPicker
+        externalServices:
+          title: External services
+          description: Catalog services the agent may reach directly (egress).
+          type: array
+          uniqueItems: true
+          items:
+            type: string
+            minLength: 1
+            pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+            maxLength: 63
+          ui:field: AgentExternalServicePicker
+        skills:
+          title: Skills
+          description: Central skills at a reviewed version (catalog/skills.yaml).
+          type: array
+          maxItems: 50
+          items:
+            type: object
+          ui:field: AgentSkillPicker
+    - title: Model and limits
+      properties:
+        useTeamKey:
+          title: Use my team's own model key
+          description: Off uses the platform default model. On needs a key your team stored in OpenBao/Vault under agents/<team>/ (never in this form).
+          type: boolean
+          default: false
+        monthlyBudgetUsd:
+          title: Monthly budget (USD)
+          description: Declared monthly model spend. Over the team's cap needs platform review.
+          type: number
+          minimum: 0
+        smokePrompt:
+          title: Smoke-test prompt
+          description: Optional. Asked after each deploy; the answer is posted on the pull request.
+          type: string
+          minLength: 1
+          maxLength: 2000
+      dependencies:
+        useTeamKey:
+          oneOf:
+            - properties:
+                useTeamKey:
+                  const: false
+            - required: [modelProvider, modelName, modelKeyRef]
+              properties:
+                useTeamKey:
+                  const: true
+                modelProvider:
+                  title: Provider
+                  type: string
+                  enum: [anthropic, openai, gemini, mistral]
+                modelName:
+                  title: Model name
+                  description: The provider's model name.
+                  type: string
+                  minLength: 1
+                  maxLength: 200
+                modelKeyRef:
+                  title: Key path
+                  description: Vault/OpenBao path of the key, under agents/<team>/. The key is read from its apiKey property.
+                  type: string
+                  pattern: '^agents/[a-z0-9-]+(/[A-Za-z0-9_.-]+)+$'
+    - title: Review
+      required: [spec_json]
+      properties:
+        spec_json:
+          title: Agent Spec
+          type: string
+          ui:field: AgentSpecReview
+        dry_run:
+          title: Dry run
+          description: The workflow shows the pull request it would open, and opens none.
+          type: boolean
+          default: false
+
+  steps:
+    - id: dispatch
+      name: Dispatch the Agent PR Workflow
+      action: github:actions:dispatch
+      input:
+        repoUrl: github.com?repo=agentic-devops&owner=rkandru
+        workflowId: agent-pr.yaml
+        branchOrTagName: feat/agent-onboarding
+        returnWorkflowRunDetails: true
+        workflowInputs:
+          op: update
+          team: ${{ parameters.team }}
+          agent: ${{ parameters.agent }}
+          base_sha: ${{ parameters.base_sha }}
+          spec_json: ${{ parameters.spec_json }}
+          prompt: ${{ parameters.prompt }}
+          requester: ${{ user.entityRef }}
+          base_branch: feat/agent-onboarding
+          dry_run: ${{ 'true' if parameters.dry_run else 'false' }}
+
+  output:
+    links:
+      - title: Workflow run
+        url: ${{ steps.dispatch.output.workflowRunHtmlUrl or 'https://github.com/rkandru/agentic-devops/actions/workflows/agent-pr.yaml' }}
+      - title: Pull request (appears when the run finishes)
+        url: https://github.com/rkandru/agentic-devops/pulls?q=is%3Apr+%22agent-pr%3Aagents%2F${{ parameters.team }}%2F${{ parameters.agent }}%22
+    text:
+      - title: What happens next
+        content: |
+          The Agent PR Workflow checks the request (update ${{ parameters.team }}/${{ parameters.agent }} by you) and opens a pull
+          request. CI renders the agent and labels it low-risk (auto-merges) or
+          needs-platform-review (DevOps approves). After the merge Argo CD deploys it and a smoke
+          check comments on the pull request.

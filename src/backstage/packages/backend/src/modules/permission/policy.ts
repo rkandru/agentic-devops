@@ -3,6 +3,7 @@
  *
  *   DevOps (any group in permission.platform.adminGroups) ... everything
  *   hooks in extensions.ts (ticket 08's agent rules) .......... first decision wins
+ *     (they decide actionExecute: which github:actions:dispatch a user may run)
  *   anyone signed in .......................................... read the catalog,
  *                                                                refresh an entity,
  *                                                                run templates,
@@ -83,12 +84,12 @@ export class PlatformPermissionPolicy implements PermissionPolicy {
     user?: PolicyQueryUser,
   ): Promise<PolicyDecision> {
     if (!user) return deny;
-    const { userEntityRef, ownershipEntityRefs: owned } =
-      await this.userInfo.getUserInfo(user.credentials);
+    const info = await this.userInfo.getUserInfo(user.credentials);
+    const { userEntityRef, ownershipEntityRefs: owned } = info;
     if (this.adminGroups.some(g => owned.includes(g))) return allow;
 
     for (const hook of this.hooks) {
-      const decision = await hook(request, user);
+      const decision = await hook(request, user, info);
       if (decision) return decision;
     }
 

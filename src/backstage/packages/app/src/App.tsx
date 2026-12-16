@@ -3,9 +3,17 @@ import catalogPlugin from '@backstage/plugin-catalog/alpha';
 import { navModule } from './modules/nav';
 import { homeModule } from './modules/home';
 import { authModule } from './modules/auth';
+import { agentCardModule, agentFieldsModule } from './modules/agentOnboarding';
 
-// Plugins in package.json are discovered (app.packages: all). Ticket 08 adds
-// its scaffolder field extensions as another module here.
+// Plugins in package.json are discovered (app.packages: all). Agent
+// Onboarding (ticket 08) adds its scaffolder fields and the agent card.
 export default createApp({
-  features: [catalogPlugin, navModule, homeModule, authModule],
+  features: [
+    catalogPlugin,
+    navModule,
+    homeModule,
+    authModule,
+    agentFieldsModule,
+    agentCardModule,
+  ],
 });

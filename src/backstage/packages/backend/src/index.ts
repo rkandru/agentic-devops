@@ -29,6 +29,9 @@ backend.add(import('@backstage/plugin-catalog-backend-module-scaffolder-entity-m
 backend.add(import('@backstage/plugin-catalog-backend-module-logs'));
 backend.add(import('@backstage-community/plugin-catalog-backend-module-keycloak'));
 backend.add(import('./modules/catalog/keycloakOrg'));
+// Agent Onboarding: the platform Catalog as Resources, agent owners as
+// team groups (ticket 08).
+backend.add(import('./modules/catalog/agentCatalog'));
 // GitHub discovery needs the GitHub App; without it (catalog.providers.github
 // absent) the module registers nothing.
 backend.add(import('@backstage/plugin-catalog-backend-module-github'));
@@ -47,6 +50,9 @@ backend.add(import('@backstage/plugin-search-backend-module-pg'));
 backend.add(import('@backstage/plugin-search-backend-module-catalog'));
 
 backend.add(import('@backstage/plugin-user-settings-backend'));
+
+// Agent Onboarding: the agent page's read-only Agent Spec route (ticket 08).
+backend.add(import('./plugins/agentOnboarding/plugin'));
 
 // Argo CD, read-only
 backend.add(import('./modules/argocd/readOnly'));

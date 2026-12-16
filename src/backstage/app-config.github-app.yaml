@@ -29,3 +29,25 @@ catalog:
         schedule:
           frequency: {minutes: 10}
           timeout: {minutes: 3}
+
+  # The agent templates and the platform Catalog (MCP servers, external
+  # services, runtimes, skills; read as Resource entities by
+  # modules/catalog/agentCatalog.ts). Only from this repo and branch, each
+  # location limited to the one kind it may contain. Globs are expanded with
+  # the git trees API on api.github.com (allowed by the network policy).
+  locations:
+    - type: url
+      target: https://github.com/${GITHUB_ORG}/agentic-devops/blob/${GITHUB_BRANCH}/backstage/templates/*-agent.yaml
+      rules: [{allow: [Template]}]
+    - type: url
+      target: https://github.com/${GITHUB_ORG}/agentic-devops/blob/${GITHUB_BRANCH}/catalog/mcp/*.yaml
+      rules: [{allow: [Resource]}]
+    - type: url
+      target: https://github.com/${GITHUB_ORG}/agentic-devops/blob/${GITHUB_BRANCH}/catalog/external/*.yaml
+      rules: [{allow: [Resource]}]
+    - type: url
+      target: https://github.com/${GITHUB_ORG}/agentic-devops/blob/${GITHUB_BRANCH}/catalog/runtimes/*.yaml
+      rules: [{allow: [Resource]}]
+    - type: url
+      target: https://github.com/${GITHUB_ORG}/agentic-devops/blob/${GITHUB_BRANCH}/catalog/skills.yaml
+      rules: [{allow: [Resource]}]

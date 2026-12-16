@@ -4,7 +4,7 @@ import {
 } from '@backstage/backend-plugin-api';
 import { policyExtensionPoint } from '@backstage/plugin-permission-node/alpha';
 import { PlatformPermissionPolicy } from './policy';
-import { policyHooks } from './extensions';
+import { createPolicyHooks } from './extensions';
 
 export default createBackendModule({
   pluginId: 'permission',
@@ -18,7 +18,7 @@ export default createBackendModule({
       },
       async init({ policy, config, userInfo }) {
         policy.setPolicy(
-          PlatformPermissionPolicy.fromConfig(config, policyHooks, userInfo),
+          PlatformPermissionPolicy.fromConfig(config, createPolicyHooks(config), userInfo),
         );
       },
     });

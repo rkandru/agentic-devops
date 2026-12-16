@@ -1,0 +1,82 @@
+# Decommission agent (Agent Onboarding ticket 08). Loaded only from this repo
+# (app-config catalog.locations, rules: [{allow: [Template]}]).
+#
+# It writes no files: its one step dispatches the Agent PR Workflow with
+# op=delete, which opens a pull request deleting agents/<team>/<agent>/.
+# Once it merges, the ApplicationSet drops the agent's Application and Argo CD
+# removes the agent. The permission policy
+# (packages/backend/src/modules/permission/extensions.ts) allows this
+# dispatch only for the owning team's group and DevOps, with
+# requester = the signed-in user; the workflow (dispatcher, base_sha) and
+# CODEOWNERS check again. Opened from the agent page's Decommission button.
+# After feat/agent-onboarding merges, change feat/agent-onboarding to main
+# here and in agentPlatform.branch.
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: decommission-agent
+  title: Decommission agent
+  description: Remove an agent. Opens a pull request deleting its folder; Argo CD removes the agent after the merge.
+  tags: [ai-agent, kagent]
+spec:
+  owner: group:default/devops
+  type: ai-agent
+  parameters:
+    - title: Agent
+      required: [team, agent, base_sha, confirm]
+      properties:
+        team:
+          title: Team
+          type: string
+          minLength: 1
+          pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+          maxLength: 63
+          ui:field: AgentTeamPicker
+          ui:readonly: true
+        agent:
+          title: Agent name
+          type: string
+          minLength: 1
+          pattern: '^[a-z0-9]([-a-z0-9]*[a-z0-9])?$'
+          maxLength: 63
+          ui:readonly: true
+        base_sha:
+          title: Agent Spec version (git blob SHA)
+          description: The agent.yaml you are deleting. If it changed since, the workflow refuses.
+          type: string
+          pattern: '^[0-9a-f]{40}$'
+          ui:readonly: true
+        confirm:
+          title: I understand this deletes the agent and its Agent Spec
+          type: boolean
+          const: true
+        dry_run:
+          title: Dry run
+          description: The workflow shows the pull request it would open, and opens none.
+          type: boolean
+          default: false
+
+  steps:
+    - id: dispatch
+      name: Dispatch the Agent PR Workflow
+      action: github:actions:dispatch
+      input:
+        repoUrl: github.com?repo=agentic-devops&owner=rkandru
+        workflowId: agent-pr.yaml
+        branchOrTagName: feat/agent-onboarding
+        returnWorkflowRunDetails: true
+        workflowInputs:
+          op: delete
+          team: ${{ parameters.team }}
+          agent: ${{ parameters.agent }}
+          base_sha: ${{ parameters.base_sha }}
+          requester: ${{ user.entityRef }}
+          base_branch: feat/agent-onboarding
+          dry_run: ${{ 'true' if parameters.dry_run else 'false' }}
+
+  output:
+    links:
+      - title: Workflow run
+        url: ${{ steps.dispatch.output.workflowRunHtmlUrl or 'https://github.com/rkandru/agentic-devops/actions/workflows/agent-pr.yaml' }}
+      - title: Pull request (appears when the run finishes)
+        url: https://github.com/rkandru/agentic-devops/pulls?q=is%3Apr+%22agent-pr%3Aagents%2F${{ parameters.team }}%2F${{ parameters.agent }}%22
